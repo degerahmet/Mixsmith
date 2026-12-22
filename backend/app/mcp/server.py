@@ -17,6 +17,7 @@ import logging
 import os
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import anyio.to_thread
@@ -27,6 +28,7 @@ from mcp_types import ToolAnnotations
 from pydantic import PrivateAttr
 from sqlalchemy.orm import Session
 
+from app.agents.toolbox import Toolbox
 from app.core.config import APP_NAME, APP_VERSION
 from app.tools.registry import ProjectScope, ToolCallError, ToolContext, ToolRegistry, ToolSpec
 
@@ -51,10 +53,15 @@ class RegistryTool(Tool):
     _spec: ToolSpec[Any, Any] = PrivateAttr()
     _registry: ToolRegistry = PrivateAttr()
     _context: ToolContext = PrivateAttr()
+    _toolbox: Toolbox | None = PrivateAttr(default=None)
 
     @classmethod
     def build(
-        cls, spec: ToolSpec[Any, Any], registry: ToolRegistry, context: ToolContext
+        cls,
+        spec: ToolSpec[Any, Any],
+        registry: ToolRegistry,
+        context: ToolContext,
+        toolbox: Toolbox | None = None,
     ) -> "RegistryTool":
         tool = cls(
             name=spec.name,
@@ -74,9 +81,16 @@ class RegistryTool(Tool):
         tool._spec = spec
         tool._registry = registry
         tool._context = context
+        tool._toolbox = toolbox
         return tool
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        if self._toolbox is not None:
+            outcome = await anyio.to_thread.run_sync(self._toolbox.call, self._spec.name, arguments)
+            if not outcome.get("ok"):
+                error = outcome["error"]
+                raise ToolError(f"[{error.get('code')}] {error.get('message')}")
+            return ToolResult(structured_content=outcome["result"])
         try:
             result = await anyio.to_thread.run_sync(
                 self._registry.invoke, self._spec.name, arguments, self._context
@@ -102,6 +116,7 @@ def create_server(
     *,
     session_factory: Callable[[], Session] | None = None,
     registry: ToolRegistry | None = None,
+    toolbox: Toolbox | None = None,
 ) -> FastMCP:
     if session_factory is None:
         from app.db.session import SessionLocal
@@ -120,16 +135,27 @@ def create_server(
         mask_error_details=True,
     )
     for spec in registry.specs():
-        server.add_tool(RegistryTool.build(spec, registry, context))
+        server.add_tool(RegistryTool.build(spec, registry, context, toolbox))
     return server
 
 
+@dataclass(frozen=True)
+class ServerOptions:
+    scope: ProjectScope
+    read_only: bool = False
+    # Expose only these tools, with the assistant's guard rails (call limit, safe ranges,
+    # no duplicate changes). Set by Mixsmith when it starts the server for an assistant.
+    tools: tuple[str, ...] | None = None
+    max_calls: int | None = None
+    session_id: int | None = None
+
+
 def parse_scope(argv: Sequence[str] | None = None) -> ProjectScope:
-    return parse_options(argv)[0]
+    return parse_options(argv).scope
 
 
-def parse_options(argv: Sequence[str] | None = None) -> tuple[ProjectScope, bool]:
-    """The project scope, and whether only read-only tools are exposed."""
+def parse_options(argv: Sequence[str] | None = None) -> ServerOptions:
+    """What the command line allows this server to do."""
     parser = argparse.ArgumentParser(
         prog="mixsmith-mcp",
         description="Mixsmith MCP server (stdio). Exposes mixing tools for the given projects.",
@@ -149,18 +175,37 @@ def parse_options(argv: Sequence[str] | None = None) -> tuple[ProjectScope, bool
         action="store_true",
         help="Expose only tools that change nothing (analysis, reading sessions and renders).",
     )
+    parser.add_argument(
+        "--tools",
+        metavar="NAMES",
+        help="Comma-separated tool names to expose, with the assistant's guard rails.",
+    )
+    parser.add_argument(
+        "--max-calls", type=int, metavar="N", help="Refuse tool calls after N (with --tools)."
+    )
+    parser.add_argument(
+        "--session", type=int, metavar="ID", help="Default session id (with --tools)."
+    )
     args = parser.parse_args(argv)
     from_env = [p.strip() for p in os.environ.get(PROJECTS_ENV, "").split(",") if p.strip()]
     ids = [*args.project, *from_env]
-    read_only = bool(args.read_only)
+    tools = None
+    if args.tools is not None:
+        tools = tuple(name.strip() for name in args.tools.split(",") if name.strip())
+        if len(ids) != 1 or args.all_projects:
+            parser.error("--tools needs exactly one --project")
+
+    def options(scope: ProjectScope) -> ServerOptions:
+        return ServerOptions(scope, bool(args.read_only), tools, args.max_calls, args.session)
+
     if args.all_projects or "*" in ids:
-        return ProjectScope.all_projects(), read_only
+        return options(ProjectScope.all_projects())
     if not ids:
         parser.error(
             f"name the projects the agent may use with --project ID (or {PROJECTS_ENV}), "
             "or pass --all-projects"
         )
-    return ProjectScope.only(*ids), read_only
+    return options(ProjectScope.only(*ids))
 
 
 def _warn_unknown(scope: ProjectScope) -> None:
@@ -182,17 +227,32 @@ def _warn_unknown(scope: ProjectScope) -> None:
 def main(argv: Sequence[str] | None = None) -> None:
     # stdout carries the protocol, so every log line goes to stderr.
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(message)s")
-    scope, read_only = parse_options(argv)
+    options = parse_options(argv)
+    scope = options.scope
     from app.core.config import settings
     from app.tools.studio import REGISTRY
 
     logger.info(
         "Mixsmith MCP server, data folder %s%s",
         settings.data_dir,
-        " (read-only tools)" if read_only else "",
+        " (read-only tools)" if options.read_only else "",
     )
     _warn_unknown(scope)
-    server = create_server(scope, registry=REGISTRY.read_only() if read_only else REGISTRY)
+    registry = REGISTRY.read_only() if options.read_only else REGISTRY
+    toolbox = None
+    if options.tools is not None and scope.project_ids is not None:
+        from app.db.session import SessionLocal
+
+        toolbox = Toolbox(
+            registry,
+            SessionLocal,
+            project_id=next(iter(scope.project_ids)),
+            session_id=options.session_id,
+            allowed=options.tools,
+            max_calls=options.max_calls,
+        )
+        registry = toolbox.registry
+    server = create_server(scope, registry=registry, toolbox=toolbox)
     try:
         server.run(transport="stdio", show_banner=False)
     finally:
