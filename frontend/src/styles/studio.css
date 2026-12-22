@@ -625,6 +625,8 @@
 
 .lane {
   position: relative;
+  /* Keeps the waveform's own layers below the tools of the selected track. */
+  isolation: isolate;
   flex: 1;
   overflow: hidden;
   cursor: text;

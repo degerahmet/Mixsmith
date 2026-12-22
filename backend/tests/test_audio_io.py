@@ -1,5 +1,6 @@
 """Decoding, probing, validation, and writing of audio files."""
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -130,3 +131,15 @@ def test_ffmpeg_decoder_matches_libsndfile(tmp_path: Path) -> None:
     audio, rate = via_ffmpeg
     assert rate == SR
     np.testing.assert_allclose(audio, direct, atol=1e-6)
+
+
+def test_two_writers_of_one_file_do_not_disturb_each_other(tmp_path: Path) -> None:
+    # Two browser tabs can ask for the same cached playback copy at once.
+    path = tmp_path / "same.flac"
+    audio = sine(440, 2.0, channels=2)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for job in [pool.submit(io.write, path, audio, SR, file_format="flac") for _ in range(12)]:
+            job.result()
+    loaded, _ = io.load(path)
+    np.testing.assert_allclose(loaded, audio, atol=1e-6)
+    assert list(tmp_path.iterdir()) == [path]

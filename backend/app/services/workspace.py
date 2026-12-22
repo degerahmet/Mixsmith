@@ -14,6 +14,7 @@ workspace folder still makes sense on its own, for example in a backup.
 
 import json
 import shutil
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -111,7 +112,7 @@ def write_metadata(project: Project) -> None:
     target = workspace_path(project) / "session" / METADATA_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
     # Write then rename, so a crash never leaves a half-written file behind.
-    tmp = target.with_suffix(".json.tmp")
+    tmp = target.with_suffix(f".{uuid.uuid4().hex[:8]}.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     tmp.replace(target)
 
