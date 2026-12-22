@@ -90,7 +90,8 @@ export async function renderMix(request: APIRequestContext, project: TestProject
 /**
  * Record what the page sends to the speakers. Every node that connects to the destination
  * also feeds a recorder, so the tests measure the real output and need no test hooks in
- * the app.
+ * the app. The recorder is a worklet: it runs on the audio thread and misses nothing while
+ * the page is busy.
  */
 export async function recordOutput(page: Page) {
   await page.addInitScript(() => {
@@ -98,18 +99,36 @@ export async function recordOutput(page: Page) {
     Object.assign(window, { __output: store });
     const connect = AudioNode.prototype.connect;
     const recorders = new WeakMap<BaseAudioContext, AudioNode>();
+    const module = URL.createObjectURL(
+      new Blob(
+        [
+          `registerProcessor("recorder", class extends AudioWorkletProcessor {
+            process([input]) {
+              this.port.postMessage(input[0] ?? new Float32Array(128));
+              return true;
+            }
+          });`,
+        ],
+        { type: "text/javascript" },
+      ),
+    );
     AudioNode.prototype.connect = function (this: AudioNode, ...args: never[]) {
       const target = args[0] as unknown;
       if (target instanceof AudioDestinationNode && this.context instanceof AudioContext) {
-        let recorder = recorders.get(this.context);
+        const { context } = this;
+        let recorder = recorders.get(context);
         if (!recorder) {
-          const node = this.context.createScriptProcessor(4096, 2, 1);
-          store.rate = this.context.sampleRate;
-          node.onaudioprocess = (event) => {
-            if (store.on) store.samples.push(...event.inputBuffer.getChannelData(0));
-          };
-          connect.call(node, target);
-          recorders.set(this.context, (recorder = node));
+          const bus = context.createGain();
+          recorders.set(context, (recorder = bus));
+          store.rate = context.sampleRate;
+          void context.audioWorklet.addModule(module).then(() => {
+            const node = new AudioWorkletNode(context, "recorder");
+            node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+              if (store.on) store.samples.push(...event.data);
+            };
+            connect.call(bus, node);
+            connect.call(node, target);
+          });
         }
         connect.call(this, recorder);
       }
