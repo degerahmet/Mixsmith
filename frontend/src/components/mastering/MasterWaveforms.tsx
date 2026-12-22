@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useRef } from "react";
+import { type KeyboardEvent, type PointerEvent, useCallback, useRef } from "react";
 
 import { errorMessage } from "../../api/client";
 import { waveformPath } from "../../api/mastering";
@@ -6,7 +6,7 @@ import type { Mastering, MasteringCandidate } from "../../api/masteringTypes";
 import { formatTime } from "../../audio/format";
 import type { PlaybackController } from "../../audio/playback";
 import { useEngineSnapshot } from "../../audio/playback";
-import { useAnimationFrame } from "../../audio/usePlayback";
+import { usePositionTicker } from "../../audio/usePlayback";
 import { useMasterWaveform } from "../../hooks/useMastering";
 import { Button } from "../ui/Button";
 import { Switch } from "../ui/Controls";
@@ -50,14 +50,15 @@ export function MasterWaveforms({
   const clock = useRef<HTMLSpanElement>(null);
   const seeker = useRef<HTMLDivElement>(null);
 
-  useAnimationFrame(() => {
+  const update = useCallback(() => {
     const position = active === null ? 0 : engine.position;
     const part = duration > 0 ? Math.min(1, position / duration) : 0;
     if (playhead.current) playhead.current.style.left = `${part * 100}%`;
     if (clock.current) clock.current.textContent = formatTime(position, false);
     seeker.current?.setAttribute("aria-valuenow", position.toFixed(1));
     seeker.current?.setAttribute("aria-valuetext", formatTime(position, false));
-  }, playing);
+  }, [active, duration, engine]);
+  usePositionTicker(update, playing, true);
 
   function seek(seconds: number) {
     if (active === null) onListen(sides.at(-1)?.side ?? "source");

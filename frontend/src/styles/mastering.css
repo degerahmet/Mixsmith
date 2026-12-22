@@ -1185,3 +1185,12 @@
     overflow: visible;
   }
 }
+
+.mw-measure .ms-table th:first-child,
+.mw-report .ms-table th:first-child {
+  text-align: left;
+}
+
+.mw-explanation {
+  white-space: pre-line;
+}

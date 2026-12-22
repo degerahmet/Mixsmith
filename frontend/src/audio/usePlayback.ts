@@ -20,3 +20,13 @@ export function useAnimationFrame(callback: () => void, active = true) {
     return () => cancelAnimationFrame(frame);
   }, [active]);
 }
+
+/** Keep the position readouts fresh while paused (seeks from the studio) without a frame loop. */
+export function usePositionTicker(update: () => void, playing: boolean, enabled: boolean) {
+  useAnimationFrame(update, enabled && playing);
+  useEffect(() => {
+    if (!enabled || playing) return;
+    const timer = window.setInterval(update, 250);
+    return () => window.clearInterval(timer);
+  }, [enabled, playing, update]);
+}

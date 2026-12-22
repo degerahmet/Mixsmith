@@ -751,14 +751,17 @@ def rename(db: Session, item: MasteringSession, name: str) -> MasteringSession:
 # Candidates
 
 
+def _title(name: str) -> str:
+    return "EQ" if name == "eq" else name[:1].upper() + name[1:].replace("_", " ")
+
+
 def _explain(config: MasteringConfig) -> str:
-    lines = [f"Profile: {config.profile}."]
+    lines = [f"Profile: {_title(config.profile)}."]
     for stage in config.chain:
         if stage.effect.enabled:
-            label = stage.effect.type.replace("_", " ")
-            lines.append(f"{label}: {stage.reason or 'set by hand.'}")
+            lines.append(f"{_title(stage.effect.type)}: {stage.reason or 'Set by hand.'}")
         else:
-            lines.append(f"{stage.effect.type.replace('_', ' ')}: bypassed.")
+            lines.append(f"{_title(stage.effect.type)}: bypassed.")
     return "\n".join(lines)
 
 
@@ -795,7 +798,7 @@ def create_candidate(
         raise MasteringError("Give a duration for a region preview")
     full = sum(1 for c in item.candidates if c.duration_seconds is None)
     label = name or (
-        "Region preview" if duration_seconds is not None else f"{chosen.profile} {full + 1}"
+        "Region preview" if duration_seconds is not None else f"{_title(chosen.profile)} {full + 1}"
     )
     candidate = MasteringCandidate(
         mastering_id=item.id,

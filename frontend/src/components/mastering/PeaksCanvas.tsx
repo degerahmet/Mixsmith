@@ -13,10 +13,10 @@ export function PeaksCanvas({ peaks }: { peaks: WaveformPeaks }) {
     if (!canvas) return;
     function draw() {
       if (!canvas) return;
-      const context = canvas.getContext("2d");
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
-      if (!context || width === 0 || height === 0) return;
+      const context = width > 0 && height > 0 ? canvas.getContext("2d") : null;
+      if (!context) return;
       const ratio = window.devicePixelRatio || 1;
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);

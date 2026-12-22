@@ -39,7 +39,7 @@ export function ReportPanel({
               <Icon name={CHECK_ICONS[candidate.evaluation.status]} size={16} />
               {candidate.name}: {CHECK_LABELS[candidate.evaluation.status].toLowerCase()}
             </h3>
-            <p>{candidate.explanation}</p>
+            <p className="mw-explanation">{candidate.explanation}</p>
             <ul className="mw-findings">
               {candidate.evaluation.findings.map((finding) => (
                 <li key={finding.check} className="mw-check" data-status={finding.status}>
