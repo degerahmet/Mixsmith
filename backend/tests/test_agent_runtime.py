@@ -359,6 +359,18 @@ def test_run_goes_on_without_a_browser_and_can_be_cancelled(
     assert client.post(f"{run_url(run)}/reject").json()["decision"] == "rejected"
 
 
+def test_continue_knows_what_a_stopped_run_already_did(
+    client: TestClient, provider: ChatProvider, studio: dict[str, Any], chat: str
+) -> None:
+    change = vocal_cut(studio)[1]
+    provider.scripts = [[change, lambda cancel: cancel.cancel()], ["Nothing left to do."]]
+    events = send(client, studio["id"], chat, "Turn the vocals down a little")
+    assert events[-1]["type"] == "run.cancelled"
+    send(client, studio["id"], chat, "Continue")
+    history = "\n".join(message.content for message in provider.turns[-1].history)
+    assert "Stopped before finishing. Changes already applied" in history
+
+
 def test_time_limit(
     client: TestClient, provider: ChatProvider, studio: dict[str, Any], chat: str
 ) -> None:

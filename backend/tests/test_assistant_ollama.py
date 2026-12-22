@@ -1,9 +1,12 @@
 """Ollama provider: discovery, the bounded tool loop over the real studio tool registry,
 argument validation, models without tool support, streaming, cancellation, and context
 limits, against a scripted fake Ollama HTTP server on 127.0.0.1.
+
+Set MIXSMITH_LIVE_OLLAMA=<installed model> to also run one turn against the real Ollama.
 """
 
 import json
+import os
 import threading
 import time
 from collections.abc import Iterator
@@ -562,3 +565,15 @@ def test_conversations_list_and_delete(client: TestClient, ollama: FakeOllama) -
     assert client.get(url).status_code == 404
     assert client.get(f"{conversations_url(project['id'])}/../../etc").status_code == 404
     assert client.get(f"{conversations_url(project['id'])}/{'a' * 32}").status_code == 404
+
+
+@pytest.mark.skipif(
+    not os.environ.get("MIXSMITH_LIVE_OLLAMA"),
+    reason="Set MIXSMITH_LIVE_OLLAMA=<installed model> to run against the real Ollama",
+)
+def test_live_ollama_turn(client: TestClient) -> None:
+    """One real turn on 127.0.0.1:11434. Never downloads a model."""
+    project, conversation_id = setup(client, os.environ["MIXSMITH_LIVE_OLLAMA"])
+    events = send(client, project["id"], conversation_id, "List the tracks in this session.")
+    assert events[-1]["type"] == "run.completed", events
+    assert any(e["type"] == "message.completed" and e["text"] for e in events), events

@@ -9,10 +9,10 @@ names, settings, measurements) leave this machine. Raw audio does not:
 
 - The only tools Codex gets are Mixsmith's MCP server, scoped with ``--project`` to the
   one project in the conversation. No studio tool returns audio data.
-- Codex runs in an empty scratch folder under ``DATA_DIR/assistant/codex/``, never in a
-  project workspace, with the read-only sandbox and approval policy ``never`` (sandbox
-  denials are not escalated). Its shell, web search, browser, computer use, image, and
-  plugin tools are switched off, so it cannot read files itself.
+- Codex runs in a scratch folder under ``DATA_DIR/assistant/codex/`` that holds only a copy
+  of our skills, never in a project workspace, with the read-only sandbox and approval
+  policy ``never`` (sandbox denials are not escalated). Its shell, web search, browser,
+  computer use, image, and plugin tools are switched off, so it cannot read files itself.
 - ``--ignore-user-config`` keeps the user's own MCP servers and plugins out of the run.
 
 Mixsmith detects what the installed CLI supports (``--help`` output and ``codex features

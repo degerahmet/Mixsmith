@@ -757,10 +757,18 @@ class _Run:
         items: list[StoredMessage] = []
         actions: dict[int, str] = {}
         for row in conversations.messages(db, self.conversation_id):
-            if row.run_id == self.run_id or not row.content:
+            if row.run_id == self.run_id:
                 continue
-            items.append(StoredMessage(row.position, row.role, row.content))
             run = runs.get(row.run_id or "")
+            content = row.content
+            if row.role == "assistant" and row.status != "completed" and run and run.changes:
+                # So "continue" does not repeat what a stopped or failed run already did.
+                done = "; ".join(change["text"] for change in run.changes)
+                state = "undone since" if run.decision == "rejected" else "already applied"
+                content = f"{content}\n(Stopped before finishing. Changes {state}: {done})".strip()
+            if not content:
+                continue
+            items.append(StoredMessage(row.position, row.role, content))
             if row.role == "assistant" and run is not None and run.changes:
                 done = "; ".join(change["text"] for change in run.changes)
                 suffix = f" ({run.decision} by the user)" if run.decision else ""

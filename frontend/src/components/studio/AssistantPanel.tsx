@@ -14,6 +14,7 @@ import type { Suggestion } from "../../audio/suggestions";
 import { errorMessage } from "../../api/client";
 import type {
   AIProvider,
+  AssistantRun,
   ConversationMessage,
   ConversationSummary,
   ProviderId,
@@ -25,7 +26,6 @@ import { collapse, fadeUp, stagger } from "../../design/motion";
 import type { TrackColorInfo } from "../../design/trackColors";
 import {
   type AssistantAttachment,
-  type LiveTurn,
   useAssistantChat,
   useAssistantOverview,
   useAssistantView,
@@ -33,20 +33,31 @@ import {
   useConversations,
   useCreateConversation,
   useDeleteConversation,
+  useRenameConversation,
 } from "../../hooks/useAssistant";
+import { type LiveTurn, liveText } from "../../hooks/assistantRuns";
 import { useProject } from "../../hooks/useProjects";
 import { useRenders } from "../../hooks/useStudio";
 import { Composer, type ComposerReference } from "../assistant/Composer";
-import { AssistantContext, type AssistantContextValue, defaultColorOf } from "../assistant/context";
+import {
+  AssistantContext,
+  type AssistantContextValue,
+  defaultColorOf,
+  useAssistantContext,
+} from "../assistant/context";
 import { FeedbackControls } from "../assistant/FeedbackControls";
 import {
   candidateRenderIds,
   contextLines,
   PROVIDER_NAMES,
   parseContext,
+  splitMentions,
+  stateLabel,
   targetTrackIds,
 } from "../assistant/format";
 import { MessageText } from "../assistant/MessageText";
+import { PreferencePrompt } from "../assistant/PreferencePrompt";
+import { PreviewCard } from "../assistant/PreviewCard";
 import { InferenceBadge, ProviderPicker } from "../assistant/ProviderPicker";
 import { RenderCard } from "../assistant/RenderCard";
 import { ToolCard } from "../assistant/ToolCard";
@@ -135,8 +146,23 @@ function ToolList({ calls }: { calls: ToolCallRecord[] }) {
   );
 }
 
-function UserMessage({ content }: { content: string }) {
-  const { attachments, text } = parseContext(content);
+function UserMessage({ content, trackIds }: { content: string; trackIds: number[] }) {
+  const { attachments: written, text } = parseContext(content);
+  const { tracks } = useAssistantContext();
+  const selected = trackIds.map((id) => ({
+    kind: "track" as const,
+    id,
+    name: tracks.find((t) => t.id === id)?.name ?? `Track ${id}`,
+  }));
+  // A track the text already names shows as a chip there.
+  const attachments = [
+    ...selected.filter(
+      (track) =>
+        !written.some((a) => a.kind === "track" && a.id === track.id) &&
+        !splitMentions(text, tracks).some((p) => p.kind === "track" && p.track.id === track.id),
+    ),
+    ...written,
+  ];
   return (
     <li className="ai-msg" data-role="user">
       <span className="visually-hidden">You:</span>
@@ -178,9 +204,15 @@ function AttachmentChips({ attachments }: { attachments: AssistantAttachment[] }
 function AssistantMessage({
   message,
   conversationId,
+  run,
+  onRetry,
 }: {
   message: ConversationMessage;
   conversationId: string;
+  /** The run behind this reply, if it changed the session. */
+  run?: AssistantRun;
+  /** Set on the last reply when it did not finish. */
+  onRetry?: () => void;
 }) {
   return (
     <li className="ai-msg" data-role="assistant">
@@ -201,6 +233,12 @@ function AssistantMessage({
         </p>
       )}
       {message.status === "cancelled" && <p className="ai-notice">Stopped.</p>}
+      {run && run.changes.length > 0 && <PreviewCard run={run} />}
+      {onRetry && (
+        <Button size="sm" variant="secondary" icon="refresh" onClick={onRetry}>
+          {run && run.changes.length > 0 && run.decision !== "rejected" ? "Continue" : "Try again"}
+        </Button>
+      )}
       {message.status === "completed" && message.content && (
         <FeedbackControls conversationId={conversationId} messageId={message.id} />
       )}
@@ -209,11 +247,21 @@ function AssistantMessage({
 }
 
 function LiveReply({ turn }: { turn: LiveTurn }) {
+  const text = liveText(turn);
   return (
     <>
-      <UserMessage content={turn.prompt} />
+      <UserMessage content={turn.prompt} trackIds={turn.selectedTrackIds} />
       <li className="ai-msg" data-role="assistant" aria-busy={turn.status === "streaming"}>
         <span className="visually-hidden">Assistant:</span>
+        {turn.skills.length > 0 && (
+          <ul className="ai-skills" aria-label="Skills in use">
+            {turn.skills.map((skill) => (
+              <li key={skill} className="tag tag-neutral">
+                {skill}
+              </li>
+            ))}
+          </ul>
+        )}
         <ToolList calls={turn.toolCalls} />
         {turn.notices.map((notice, index) => (
           <p key={index} className="ai-notice">
@@ -221,15 +269,12 @@ function LiveReply({ turn }: { turn: LiveTurn }) {
             {notice}
           </p>
         ))}
-        {turn.text ? (
-          <MessageText text={turn.text} />
-        ) : (
-          turn.status === "streaming" && (
-            <p className="ai-thinking">
-              <AudioLines size={16} />
-              <span>Listening to the numbers...</span>
-            </p>
-          )
+        {text && <MessageText text={text} />}
+        {turn.status === "streaming" && !turn.partial && (
+          <p className="ai-thinking">
+            <AudioLines size={16} />
+            <span>{stateLabel(turn.state, turn.renderSeconds)}</span>
+          </p>
         )}
         <RenderCards calls={turn.toolCalls} />
         {turn.error && (
@@ -367,6 +412,7 @@ function HistoryMenu({
   disabled,
   onOpen,
   onNew,
+  onRename,
   onDelete,
 }: {
   conversations: ConversationSummary[];
@@ -375,6 +421,7 @@ function HistoryMenu({
   disabled: boolean;
   onOpen: (id: string) => void;
   onNew: () => void;
+  onRename: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -417,6 +464,9 @@ function HistoryMenu({
       {currentId && (
         <>
           <MenuSeparator />
+          <MenuItem icon="list" onSelect={onRename}>
+            Rename this conversation
+          </MenuItem>
           <MenuItem icon="trash" danger onSelect={onDelete} disabled={disabled}>
             Delete this conversation
           </MenuItem>
@@ -427,16 +477,17 @@ function HistoryMenu({
 }
 
 /** Keeps the log pinned to the bottom only while the user is already there. */
-function useStickToBottom(resetKey: string | null) {
+function useStickToBottom(resetKey: string | null, empty: boolean) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
 
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (element) element.scrollTop = element.scrollHeight;
-    atBottom.current = true;
-  }, [resetKey]);
+    // The welcome text reads from the top; a conversation opens at its newest message.
+    if (element) element.scrollTop = empty ? 0 : element.scrollHeight;
+    atBottom.current = !empty;
+  }, [resetKey, empty]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -467,7 +518,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
   const tracks = props.tracks ?? NO_TRACKS;
   const sessionId = tracks[0]?.session_id ?? project.data?.sessions[0]?.id ?? null;
   return sessionId === null ? (
-    <PanelView {...props} renders={NO_RENDERS} />
+    <PanelView {...props} sessionId={null} renders={NO_RENDERS} />
   ) : (
     <WithRenders {...props} sessionId={sessionId} />
   );
@@ -493,8 +544,9 @@ function PanelView({
   referencedTracks = NO_TRACKS,
   onRemoveReference,
   onProcessingChange,
+  sessionId,
   renders,
-}: AssistantPanelProps & { renders: Render[] }) {
+}: AssistantPanelProps & { sessionId: number | null; renders: Render[] }) {
   const headingId = useId();
   const [view, update] = useAssistantView(projectId);
   const overview = useAssistantOverview();
@@ -503,20 +555,21 @@ function PanelView({
   const remove = useDeleteConversation(projectId);
   const [startError, setStartError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const rename = useRenameConversation(projectId);
+  const [newTitle, setNewTitle] = useState<string | null>(null);
 
   const projectProvider: ProviderId | null = provider === "none" ? null : provider;
   const newProvider = view.provider ?? projectProvider;
   const latest = conversations.data?.find((c) => c.provider === newProvider)?.id ?? null;
   const conversationId = view.conversationId === NEW ? null : (view.conversationId ?? latest);
   const conversation = useConversation(projectId, conversationId);
-  const chat = useAssistantChat(projectId, conversationId);
+  const chat = useAssistantChat(projectId, conversationId, conversation.data);
 
   const openProvider = conversation.data?.provider ?? (conversationId ? null : newProvider);
   const openModel = conversation.data ? conversation.data.model : view.model;
   const consent = overview.data?.config.codex.cloud_consent ?? true;
   const needsConsent = openProvider === "codex" && !consent;
-  const remoteRunning = !chat.live && (conversation.data?.running ?? false);
-  const replying = chat.streaming || remoteRunning;
+  const replying = chat.live !== null;
 
   const blocked = !openProvider
     ? conversationId
@@ -579,7 +632,7 @@ function PanelView({
     });
   }
 
-  async function send(override?: string) {
+  async function send(override?: string, overrideTracks?: number[]) {
     const text = (override ?? view.draft).trim();
     if (!text || replying || blocked) return;
     setStartError(null);
@@ -599,12 +652,25 @@ function PanelView({
         return;
       }
     }
-    const context = contextLines(references.map((r) => r.attachment));
-    const content = (context ? `${text}\n\n${context}` : text).slice(0, MAX_MESSAGE);
+    // A retried message brings its own tracks and already ends with its context lines.
+    const context = overrideTracks ? "" : contextLines(references.map((r) => r.attachment));
+    const content = context ? `${text}\n\n${context}` : text;
+    if (content.length > MAX_MESSAGE) {
+      setStartError("This message is too long. Shorten it or remove a reference.");
+      return;
+    }
+    const selectedTrackIds =
+      overrideTracks ??
+      references.flatMap((r) => (r.attachment.kind === "track" ? [r.attachment.id] : []));
     const previous = { draft: view.draft, attachments: view.attachments };
     update({ draft: override === undefined ? "" : view.draft, attachments: [] });
     // Give the text back if the reply could not start, so nothing typed is lost.
-    if (!(await chat.send(content, id))) update(previous);
+    const started = await chat.send(id, {
+      content,
+      selectedTrackIds,
+      ...(sessionId === null ? {} : { sessionId }),
+    });
+    if (!started) update(previous);
   }
 
   function startNew() {
@@ -623,14 +689,31 @@ function PanelView({
     }
   }
 
-  const messages = conversation.data?.messages ?? [];
+  // The live reply stands in for its saved, still empty message.
+  const liveRunId = chat.live && (chat.live.runId ?? conversation.data?.active_run_id);
+  const messages = (conversation.data?.messages ?? []).filter(
+    (message) => !liveRunId || message.run_id !== liveRunId,
+  );
+  const runs = new Map((conversation.data?.runs ?? []).map((run) => [run.id, run]));
+  const lastMessage = messages[messages.length - 1];
+
+  /** Ask again. After a partial change, "Continue" keeps what is done instead of repeating it. */
+  function retry(message: ConversationMessage) {
+    const run = message.run_id ? runs.get(message.run_id) : undefined;
+    if (run && run.changes.length > 0 && run.decision !== "rejected") {
+      void send("Continue", run.selected_track_ids);
+      return;
+    }
+    const question = messages.find((m) => m.run_id === message.run_id && m.role === "user");
+    if (question) void send(question.content, question.selected_track_ids);
+  }
   const empty = messages.length === 0 && !chat.live;
   const shownError = startError ?? chat.error;
-  const { scroller, content } = useStickToBottom(conversationId);
+  const { scroller, content } = useStickToBottom(conversationId, empty);
   const title = conversation.data?.title ?? "New conversation";
 
-  const status = replying
-    ? "The assistant is replying"
+  const status = chat.live
+    ? stateLabel(chat.live.state)
     : chat.error
       ? "The reply could not finish"
       : "";
@@ -653,6 +736,7 @@ function PanelView({
       disabled={false}
       onOpen={(id) => update({ conversationId: id })}
       onNew={startNew}
+      onRename={() => setNewTitle(title)}
       onDelete={() => setConfirmDelete(true)}
     />
   );
@@ -737,24 +821,30 @@ function PanelView({
               <ol className="ai-log" aria-busy={replying} aria-label="Conversation">
                 {messages.map((message) =>
                   message.role === "user" ? (
-                    <UserMessage key={message.id} content={message.content} />
+                    <UserMessage
+                      key={message.id}
+                      content={message.content}
+                      trackIds={message.selected_track_ids}
+                    />
                   ) : (
                     <AssistantMessage
                       key={message.id}
                       message={message}
                       conversationId={conversationId ?? ""}
+                      run={message.run_id ? runs.get(message.run_id) : undefined}
+                      onRetry={
+                        message === lastMessage &&
+                        !replying &&
+                        !blocked &&
+                        message.run_id !== null &&
+                        (message.status === "failed" || message.status === "cancelled")
+                          ? () => retry(message)
+                          : undefined
+                      }
                     />
                   ),
                 )}
                 {chat.live && <LiveReply turn={chat.live} />}
-                {remoteRunning && (
-                  <li className="ai-msg" data-role="assistant">
-                    <p className="ai-thinking">
-                      <AudioLines size={16} />
-                      <span>A reply is still running.</span>
-                    </p>
-                  </li>
-                )}
               </ol>
             )}
             {shownError && (
@@ -768,6 +858,7 @@ function PanelView({
 
         <div className="ai-dock">
           <div className="ai-column">
+            <PreferencePrompt projectId={projectId} />
             <MixChecks
               suggestions={suggestions}
               busyId={busyId}
@@ -822,6 +913,42 @@ function PanelView({
         }
       >
         <p className="muted">&ldquo;{title}&rdquo;</p>
+      </Dialog>
+
+      <Dialog
+        open={newTitle !== null}
+        onOpenChange={(open) => !open && setNewTitle(null)}
+        title="Rename this conversation"
+        size="sm"
+      >
+        <form
+          className="ai-rename"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!conversationId || !newTitle?.trim()) return;
+            rename.mutate(
+              { id: conversationId, title: newTitle.trim() },
+              { onSuccess: () => setNewTitle(null) },
+            );
+          }}
+        >
+          <label htmlFor={`${headingId}-rename`}>Name</label>
+          <input
+            id={`${headingId}-rename`}
+            className="ai-feedback-input"
+            value={newTitle ?? ""}
+            maxLength={200}
+            onChange={(event) => setNewTitle(event.target.value)}
+          />
+          {rename.error && (
+            <p className="ai-error" role="alert">
+              {errorMessage(rename.error)}
+            </p>
+          )}
+          <Button type="submit" variant="primary" size="sm" loading={rename.isPending}>
+            Save name
+          </Button>
+        </form>
       </Dialog>
     </AssistantContext.Provider>
   );
