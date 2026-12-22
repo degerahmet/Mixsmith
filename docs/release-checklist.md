@@ -1,0 +1,44 @@
+# Release checklist
+
+For a person. Nothing here is automated on purpose: a release is published by a maintainer
+after listening. Do not tag before every box in the first two sections is checked.
+
+## 1. Decisions
+
+- [ ] License conflict with Pedalboard resolved ([dependency-licenses.md](dependency-licenses.md))
+- [ ] "Open source" or "source-available" used consistently, matching the license
+- [ ] Private vulnerability reporting is switched on, as CONTRIBUTING.md promises
+
+## 2. Checks on real hardware
+
+| Check | How | Expected |
+| --- | --- | --- |
+| Fresh setup on macOS (Apple Silicon) | In a new clone: `python3 scripts/dev.py --check --demo` | "Check passed" |
+| Docker | `docker compose up --build`, open http://localhost:5173, import a file | Works; Settings finds Ollama if it runs on the host |
+| Production images | `SECRET_KEY=... make prod-up`, import a file over 1 MB at http://localhost:8080 | Import succeeds |
+| Real Ollama | `cd backend && MIXSMITH_LIVE_OLLAMA=qwen3:4b .venv/bin/pytest tests/test_assistant_ollama.py -k live` | Passes; otherwise note the model and the message |
+| Real Codex (uses quota) | `cd backend && MIXSMITH_LIVE_CODEX=1 .venv/bin/pytest tests/test_assistant_codex.py -k live` | Passes with the version listed in assistants.md |
+| Memory on an 8 GB Mac | `cd backend && .venv/bin/python scripts/benchmark_agents.py --ollama --profile low_memory --json /tmp/bench.json`, with Activity Monitor open | Memory pressure stays out of red; note peak memory and seconds |
+| Dropouts | Play a 16-track session on speakers for five minutes while the assistant answers and a render runs | No clicks or gaps |
+| Real DAW projects | Import one REAPER, one DAWproject, and one Ableton project of your own, and compare with a bounce from that program | Same timing; level differences are explained by the report |
+| Listening | `cd backend && .venv/bin/python -m app.evaluation --before mix.wav --after master.wav --out /tmp/evaluation`, then fill in the sheet on two playback systems | Written notes from at least one person who did not make the master |
+
+## 3. Automated checks
+
+- [ ] CI is green on the release commit
+- [ ] `make lock` gives no surprising change; `make licenses` shows nothing new marked `!`
+- [ ] An existing data folder from the last version migrates (copy it first, then start with
+      `DATA_DIR` set to the copy)
+
+## 4. Content
+
+- [ ] Version set in `backend/app/__init__.py` and `frontend/package.json`
+- [ ] README features match what the app does; known limits are listed
+- [ ] No credentials, private music, conversations, or databases in Git:
+      `git ls-files | grep -iE '\.(db|wav|flac|mp3|aiff?|als|rpp|env)$'` prints nothing
+- [ ] Release notes: features, limits, migration notes, and thanks
+
+## 5. Publish
+
+- [ ] Tag the commit, create the GitHub release, and attach only source unless the license
+      questions are settled

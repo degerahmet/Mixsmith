@@ -6,11 +6,10 @@ contributions fix bugs, improve clarity, or add something nearly every project n
 ## Getting set up
 
 ```bash
-cp .env.example .env
-make up
+python3 scripts/dev.py --demo
 ```
 
-The app runs at http://localhost:5173 and the API docs at http://localhost:8000/docs.
+Or with Docker: `cp .env.example .env && make up`. The app runs at http://localhost:5173 and the API docs at http://localhost:8000/docs.
 
 ## Before you open a pull request
 
@@ -19,13 +18,22 @@ The app runs at http://localhost:5173 and the API docs at http://localhost:8000/
 3. Run the checks:
 
    ```bash
-   make lint
-   make test
+   cd backend
+   .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy app && .venv/bin/pytest
+   cd ../frontend
+   npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
+   npx playwright install chromium && npm run e2e   # for changes to playback or the studio
    ```
+
+   With the Docker stack running, `make lint` and `make test` do the backend and lint parts.
+   [docs/testing.md](docs/testing.md) says what each suite covers.
 
 4. If you changed a model, add a migration with `make revision m="describe the change"` and
    review the generated file.
-5. Update the README or `.env.example` if behavior or configuration changed.
+5. If you changed dependencies in `backend/pyproject.toml`, run `make lock` (needs
+   [uv](https://docs.astral.sh/uv/)). Check the license of anything new with `make licenses`
+   and mention it in the pull request.
+6. Update the README or `.env.example` if behavior or configuration changed.
 
 ## Style
 
@@ -33,6 +41,13 @@ The app runs at http://localhost:5173 and the API docs at http://localhost:8000/
 - TypeScript: ESLint and Prettier (`make format`). Strict mode stays on.
 - Comments explain why, not what. Prefer plain, obvious code over clever code.
 - Write docs in clear, simple English.
+
+## Audio and privacy
+
+- Use generated signals in tests. Never commit music, project files, or databases, even your own.
+- Do not claim that a change "sounds better" from measurements. Describe what changed, and what
+  you heard on which playback system. `python -m app.evaluation` helps with a blind comparison.
+- Never replace a check that cannot run with one that always passes. Say that it was not run.
 
 ## Reporting security issues
 

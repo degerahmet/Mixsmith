@@ -1,5 +1,8 @@
 # Third-party notices
 
+This file covers code in this repository. Packages that Mixsmith installs have their own
+licenses, some of them copyleft: see [docs/dependency-licenses.md](docs/dependency-licenses.md).
+
 This project is derived from fastapi-react-starter. The code taken from it is
 used under the following license:
 
