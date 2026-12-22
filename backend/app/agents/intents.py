@@ -7,9 +7,10 @@ model cannot change anything while answering one. Rules read English, plus a sma
 Turkish words mapped onto it.
 
 When a request would change a track and the words fit several tracks ("the bass" with a
-"Bass DI" and a "Bass Amp"), ``ambiguous_tracks`` lists them and the runtime asks.
+"Bass DI" and a "Bass Amp"), ``ambiguous_track_ids`` lists them and the runtime asks.
 """
 
+# ruff: noqa: RUF001  (Turkish letters are intended)
 import re
 from dataclasses import dataclass, field
 from typing import Literal
@@ -85,19 +86,19 @@ TURKISH: tuple[tuple[str, str], ...] = (
     (r"\bgitar\w*", "guitar"),
     (r"\bmiks\w*", "mix"),
     (r"\bmasterla\w*", "master"),
-    (r"\bkıs\w*|\bazalt\w*|\bdüşür\w*", "lower"),  # noqa: RUF001
-    (r"\byükselt\w*|\bartır\w*", "raise"),  # noqa: RUF001
+    (r"\bkıs\w*|\bazalt\w*|\bdüşür\w*", "lower"),
+    (r"\byükselt\w*|\bartır\w*", "raise"),
     (r"\bekle\b|\bekler misin\b", "add"),
-    (r"\bkaldır\w*", "remove"),  # noqa: RUF001
+    (r"\bkaldır\w*", "remove"),
     (r"\bnetleştir\w*|\bdaha net\b", "make clearer"),
     (r"\bdengele\w*", "balance"),
     (r"\bdüzelt\w*|\biyileştir\w*", "fix"),
     (r"\buygula\w*", "apply"),
     (r"\banaliz\w*|\bölç\w*|\bkontrol et\w*", "analyze"),
-    (r"\bdışa aktar\w*", "export"),  # noqa: RUF001
+    (r"\bdışa aktar\w*", "export"),
     (r"\bgeri al\w*", "undo"),
     (r"\breferans\w*", "reference"),
-    (r"\bneden\b|\bnasıl\b|\bnedir\b", "explain"),  # noqa: RUF001
+    (r"\bneden\b|\bnasıl\b|\bnedir\b", "explain"),
     (r"\bdeğiştirme(?:den)?\b", "no changes"),
     (r"^(?:evet|tamam|olur)\b", "yes"),
 )
@@ -134,7 +135,7 @@ class IntentResult:
 
 def normalize(text: str) -> str:
     """Lower case, single spaces, and English hints for the Turkish words found."""
-    base = " ".join(text.replace("İ", "i").replace("’", "'").lower().split())  # noqa: RUF001
+    base = " ".join(text.replace("İ", "i").replace("’", "'").lower().split())
     hints = [english for pattern, english in TURKISH if re.search(pattern, base)]
     if hints and hints[0] == "yes":
         return " ".join([*hints, base])
@@ -193,16 +194,13 @@ def detect(
     if vocal and (mixing or asks_for_change or question):
         found.append("vocal_processing")
     mentioned = resolve_tracks(text, facts)
-    if vocal:
-        others = [
-            role
-            for role in ROLE_SYNONYMS
-            if role != "vocal" and set(ROLE_SYNONYMS[role]) & set(words(text))
-        ]
-        others = [role for role in others if role in words(text) or f"{role}s" in words(text)]
-    else:
-        others = ["mix"]
-    if mixing and others and not mastering and not found_only_undo(found):
+    # "Make the vocals clearer" is vocal work; "balance vocals and drums" is mixing too.
+    tokens = set(words(text))
+    others = any(
+        role in tokens or f"{role}s" in tokens for role in ROLE_SYNONYMS if role != "vocal"
+    )
+    undo_only = found == ["revision_management"]
+    if mixing and not mastering and not undo_only and (others or not vocal):
         found.append("mixing")
     if QUALITY.search(text):
         found.append("quality_review")
@@ -242,7 +240,3 @@ def detect(
         ambiguous_track_ids=ambiguous,
         reasons=reasons or [f"matched {', '.join(found)}"],
     )
-
-
-def found_only_undo(found: list[Intent]) -> bool:
-    return found == ["revision_management"]

@@ -1,7 +1,7 @@
 """add version history feedback and preferences
 
 Revision ID: cb6f2fc959b0
-Revises: 4caef54d2d18
+Revises: 24120570dff1
 Create Date: 2026-12-22 22:18:56.230036
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "cb6f2fc959b0"
-down_revision: str | None = "4caef54d2d18"
+down_revision: str | None = "24120570dff1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

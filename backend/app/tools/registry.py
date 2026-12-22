@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 ErrorCode = Literal[
     "invalid_arguments", "not_found", "forbidden", "conflict", "audio_error", "unknown_tool"
 ]
+ToolCategory = Literal["project", "analysis", "mixing", "mastering", "rendering"]
 
 
 class ToolCallError(Exception):
@@ -109,6 +110,7 @@ class ToolSpec[I: BaseModel, O: BaseModel]:
     read_only: bool = False
     destructive: bool = False
     idempotent: bool = False
+    category: ToolCategory = "project"
 
     def input_schema(self) -> dict[str, Any]:
         return inline_refs(self.input_model.model_json_schema())
