@@ -12,10 +12,10 @@ from pydantic import BaseModel
 from scipy import signal
 
 from app.audio import analysis, dsp
-from app.audio.types import MIN_DB, AudioBuffer, AudioError, FloatArray, power_to_db
+from app.audio.types import MIN_DB, AudioBuffer, AudioError, FloatArray, power_to_db, to_db
 
 # Bump when a measurement changes, so cached reports are recomputed.
-ANALYSIS_VERSION = 1
+ANALYSIS_VERSION = 2
 
 BANDS: dict[str, tuple[float, float]] = {
     "sub_bass": (20.0, 60.0),
@@ -30,6 +30,7 @@ BANDS: dict[str, tuple[float, float]] = {
 _HOP_SECONDS = 0.1
 _SHORT_TERM_SECONDS = 3.0
 _MAX_TIMELINE_POINTS = 600
+_MAX_SLICES = 300
 
 
 class BandMeasure(BaseModel):
@@ -48,6 +49,15 @@ class TimelinePoint(BaseModel):
     short_term_lufs: float | None
 
 
+class Slice(BaseModel):
+    """Peak and stereo image of one short stretch of the track, for drawing over time."""
+
+    start_seconds: float
+    true_peak_dbtp: float
+    # Left/right correlation. None for mono audio and silent slices.
+    correlation: float | None
+
+
 class Section(BaseModel):
     """A 3 second window picked to represent one kind of moment in the track."""
 
@@ -64,6 +74,7 @@ class PremasterReport(BaseModel):
     # None for bands that lie above the source's Nyquist frequency.
     bands: dict[str, BandMeasure | None]
     timeline: list[TimelinePoint]
+    slices: list[Slice] = []
     sections: list[Section]
     # Onsets per second: a rise of at least 6 dB between neighbouring 10 ms frames.
     transient_density: float
@@ -212,6 +223,28 @@ def _sections(audio: AudioBuffer, sample_rate: int, short: FloatArray) -> list[S
     ]
 
 
+def _slices(audio: AudioBuffer, sample_rate: int) -> list[Slice]:
+    """At most ``_MAX_SLICES`` equal stretches, none shorter than 100 ms."""
+    size = max(round(_HOP_SECONDS * sample_rate), math.ceil(audio.shape[1] / _MAX_SLICES))
+    envelope = dsp.peak_envelope(audio, sample_rate, true_peak=True)
+    result = []
+    for start in range(0, audio.shape[1], size):
+        correlation = None
+        if audio.shape[0] == 2:
+            left, right = audio[:, start : start + size].astype(np.float64)
+            power = math.sqrt(float(left @ left) * float(right @ right))
+            if power > 1e-8 * left.size:
+                correlation = round(float(np.clip((left @ right) / power, -1.0, 1.0)), 3)
+        result.append(
+            Slice(
+                start_seconds=round(start / sample_rate, 3),
+                true_peak_dbtp=round(to_db(float(envelope[start : start + size].max())), 2),
+                correlation=correlation,
+            )
+        )
+    return result
+
+
 def analyze(audio: AudioBuffer, sample_rate: int) -> PremasterReport:
     check_input(audio)
     base = analysis.analyze(audio, sample_rate)
@@ -240,6 +273,7 @@ def analyze(audio: AudioBuffer, sample_rate: int) -> PremasterReport:
         base=base,
         bands=bands(audio, sample_rate),
         timeline=timeline,
+        slices=_slices(audio, sample_rate),
         sections=_sections(audio, sample_rate, short),
         transient_density=_transient_density(audio, sample_rate),
         median_crest_factor_db=float(np.median(crests)) if crests else None,

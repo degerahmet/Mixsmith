@@ -509,6 +509,22 @@ def remove_effect(
     return detail(db, project, item)
 
 
+@router.post(
+    ITEM + "/effects/{effect_id}/reset",
+    response_model=MasteringRead,
+    summary="Reset one effect to its generated settings",
+    responses=ERRORS,
+)
+def reset_effect(
+    project_id: str, mastering_id: str, effect_id: str, payload: UndoRequest, db: SessionDep
+) -> MasteringRead:
+    project = get_project(db, project_id)
+    item = _item(db, project, mastering_id)
+    with _errors():
+        item = masters.reset_effect(db, project, item, effect_id, payload.expected_revision)
+    return detail(db, project, item)
+
+
 @router.put(
     ITEM + "/order",
     response_model=MasteringRead,

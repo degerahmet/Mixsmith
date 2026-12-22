@@ -695,6 +695,29 @@ def reorder(
     return set_config(db, item, _config_from(data), expected_revision)
 
 
+def reset_effect(
+    db: Session,
+    project: Project,
+    item: MasteringSession,
+    effect_id: str,
+    expected_revision: int | None,
+) -> MasteringSession:
+    """Put one effect back to the settings the engine generates for this source."""
+    config = config_of(item)
+    index = _find(config, effect_id)
+    wanted = config.chain[index]
+    kind = (wanted.stage, wanted.effect.type)
+    # Several effects may share a stage and type: match them in order.
+    same = [s.id for s in config.chain if (s.stage, s.effect.type) == kind].index(effect_id)
+    fresh = _generate(project, item, config.targets).chain
+    found = [s for s in fresh if (s.stage, s.effect.type) == kind]
+    if same >= len(found):
+        raise MasteringError("This effect was added by hand, so there is nothing to reset it to")
+    chain = [*config.chain]
+    chain[index] = found[same].model_copy(update={"id": effect_id})
+    return set_config(db, item, config.model_copy(update={"chain": chain}), expected_revision)
+
+
 def undo(db: Session, item: MasteringSession, expected_revision: int | None) -> MasteringSession:
     """Go back to the settings before the latest change. Candidates are kept."""
     if not item.history:
@@ -1261,8 +1284,8 @@ def evaluation_report(
         "profile": config.profile,
         "configuration": config.model_dump(mode="json"),
         "explanation": candidate.explanation,
-        "before": source.model_dump(mode="json", exclude={"timeline"}),
-        "after": master.model_dump(mode="json", exclude={"timeline"}),
+        "before": source.model_dump(mode="json", exclude={"timeline", "slices"}),
+        "after": master.model_dump(mode="json", exclude={"timeline", "slices"}),
         # Named for what it is: the master compared with its own source.
         "changes": mastering.compare_reference(master, source).model_dump(
             mode="json", exclude={"recommendations", "source_lufs", "reference_lufs"}

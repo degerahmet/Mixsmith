@@ -238,6 +238,26 @@ def test_manual_chain_edits_undo_and_conflicts(client: TestClient, project: Json
     assert client.post(f"{url}/undo", json={}).status_code == 409
 
 
+def test_reset_returns_an_effect_to_its_generated_settings(
+    client: TestClient, project: Json
+) -> None:
+    item = start(client, project)
+    url = f"{base(project)}/{item['id']}"
+    limiter = item["config"]["chain"][-1]
+    changed = client.patch(
+        f"{url}/effects/{limiter['id']}", json={"changes": {"input_gain_db": 9.0}}
+    )
+    assert changed.json()["config"]["chain"][-1] != limiter
+    reset = client.post(f"{url}/effects/{limiter['id']}/reset", json={})
+    assert reset.json()["config"]["chain"][-1] == limiter
+    added = client.post(
+        f"{url}/effects", json={"effect": {"type": "reverb"}, "stage": "tonal_enhancement"}
+    ).json()["config"]["chain"]
+    mine = next(s for s in added if s["effect"]["type"] == "reverb")
+    refused = client.post(f"{url}/effects/{mine['id']}/reset", json={})
+    assert refused.status_code == 422
+
+
 def test_targets_and_controls_rebuild_the_chain(client: TestClient, project: Json) -> None:
     item = start(client, project)
     url = f"{base(project)}/{item['id']}"

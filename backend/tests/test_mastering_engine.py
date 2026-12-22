@@ -390,3 +390,18 @@ def test_reference_match_moves_tone_toward_the_reference() -> None:
 
     off = distance(mastering.ReferenceOptions(tonal_intensity=0))
     assert distance(mastering.ReferenceOptions(tonal_intensity=1.0)) < off * 0.8
+
+
+def test_slices_follow_peaks_and_correlation_over_time() -> None:
+    t = np.arange(4 * SR) / SR
+    tone = 0.25 * np.sin(2 * np.pi * 440 * t)
+    audio = np.stack([tone, tone]).astype(np.float32)
+    audio[1, 2 * SR :] *= -1
+    audio[:, 3 * SR :] *= 2
+    slices = premaster.analyze(audio, SR).slices
+    assert len(slices) == 40
+    assert slices[5].correlation == 1.0 and slices[25].correlation == -1.0
+    assert slices[5].true_peak_dbtp == pytest.approx(-12.04, abs=0.1)
+    assert slices[35].true_peak_dbtp == pytest.approx(-6.02, abs=0.1)
+    mono = premaster.analyze(audio[:1], SR).slices
+    assert all(s.correlation is None for s in mono)
