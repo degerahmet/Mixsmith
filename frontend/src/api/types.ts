@@ -1145,3 +1145,103 @@ export interface SoundProfile {
   preferences: SoundPreference[];
   suggestions: PreferenceSuggestion[];
 }
+
+// Importing projects
+
+export type ImportKind = "mix" | "stems" | "project";
+export type ImportFormat = "audio" | "reaper" | "dawproject" | "ableton";
+
+export interface ImportFinding {
+  level: "kept" | "changed" | "lost";
+  area: string;
+  message: string;
+  track: string | null;
+}
+
+/** An effect or instrument of the source project. Listed for reference, never loaded. */
+export interface SourcePlugin {
+  name: string;
+  format: string;
+  vendor: string | null;
+  enabled: boolean;
+  /** True when Mixsmith rebuilt it with its own effects. */
+  mapped: boolean;
+  parameters: Record<string, number | boolean | string>;
+}
+
+export interface ImportTrack {
+  name: string;
+  group: string | null;
+  status: "ready" | "partial" | "missing";
+  start_offset_seconds: number;
+  duration_seconds: number;
+  gain_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  clips: number;
+  /** True when clips become one new stem. False: the original file is used as it is. */
+  rendered: boolean;
+  plugins: SourcePlugin[];
+}
+
+export interface MissingAsset {
+  reference: string;
+  tracks: string[];
+  candidates: string[];
+}
+
+export interface ImportedFile {
+  path: string;
+  size: number;
+  duration_seconds: number | null;
+  sample_rate: number | null;
+  channels: number | null;
+  error: string | null;
+}
+
+export interface ImportInspection {
+  id: string;
+  kind: ImportKind;
+  format: ImportFormat;
+  application: string;
+  version: string | null;
+  suggested_name: string;
+  tempo: number | null;
+  time_signature: string | null;
+  sample_rate: number;
+  duration_seconds: number;
+  tracks: ImportTrack[];
+  missing: MissingAsset[];
+  files: ImportedFile[];
+  findings: ImportFinding[];
+  ready: boolean;
+}
+
+export interface ImportCommitInput {
+  name: string;
+  relink: Record<string, string>;
+  allow_missing: boolean;
+}
+
+export interface ImportReport {
+  kind: ImportKind;
+  format: ImportFormat;
+  application: string;
+  version: string | null;
+  source_name: string;
+  tempo: number | null;
+  time_signature: string | null;
+  findings: ImportFinding[];
+  plugins: Record<string, SourcePlugin[]>;
+  master_plugins: SourcePlugin[];
+  missing: string[];
+}
+
+export interface ImportResult {
+  project_id: string;
+  session_id: number;
+  track_count: number;
+  report: ImportReport;
+  warnings: string[];
+}

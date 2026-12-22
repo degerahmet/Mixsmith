@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 
 import { errorMessage } from "../../api/client";
+import { getImportReport } from "../../api/imports";
 import type { Revision } from "../../api/types";
 import {
   useEngineSnapshot,
@@ -11,6 +13,7 @@ import {
 import { formatDate } from "../../format";
 import { useRevisionActions, useRevisions } from "../../hooks/useVersions";
 import { FeedbackControls } from "../assistant/FeedbackControls";
+import { ImportReportView } from "../projects/ImportReportView";
 import { ErrorMessage, Loading } from "../Status";
 import { Button, IconButton } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -60,8 +63,20 @@ function RenameForm({
   );
 }
 
+/** What was carried over, for a session that came from a DAW project. */
+function SessionImportReport({ projectId, sessionId }: { projectId: string; sessionId: number }) {
+  const report = useQuery({
+    queryKey: ["import-report", projectId, sessionId],
+    queryFn: ({ signal }) => getImportReport(projectId, sessionId, signal),
+    staleTime: Infinity,
+  });
+  if (!report.data || report.data.findings.length === 0) return null;
+  return <ImportReportView findings={report.data.findings} />;
+}
+
 function RevisionRow({
   projectId,
+  sessionId,
   revision,
   pick,
   onPick,
@@ -70,6 +85,7 @@ function RevisionRow({
   onUpdate,
 }: {
   projectId: string;
+  sessionId: number;
   revision: Revision;
   pick: Pick;
   onPick: (side: "a" | "b") => void;
@@ -166,6 +182,9 @@ function RevisionRow({
               </ul>
             ) : (
               <p className="type-caption muted">No recorded changes.</p>
+            )}
+            {revision.kind === "import" && (
+              <SessionImportReport projectId={projectId} sessionId={sessionId} />
             )}
             <FeedbackControls projectId={projectId} target="revision" targetId={revision.id} />
           </div>
@@ -326,6 +345,7 @@ export function HistoryPanel({ projectId, sessionId }: { projectId: string; sess
               <RevisionRow
                 key={revision.id}
                 projectId={projectId}
+                sessionId={sessionId}
                 revision={revision}
                 pick={pick}
                 onPick={(side) => choose(side, revision.id)}

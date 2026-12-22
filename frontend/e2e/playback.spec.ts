@@ -40,8 +40,14 @@ test("switching A and B is gapless, in sync, and plays the chosen version", asyn
   const history = page.locator(".ms-history-row");
   await expect(history).toHaveCount(3);
   // Newest first after the live mix: row 1 is without bass, row 2 has it.
-  await history.nth(2).getByRole("button", { name: / as A$/ }).click();
-  await history.nth(1).getByRole("button", { name: / as B$/ }).click();
+  await history
+    .nth(2)
+    .getByRole("button", { name: / as A$/ })
+    .click();
+  await history
+    .nth(1)
+    .getByRole("button", { name: / as B$/ })
+    .click();
   const a = page.locator('.ms-ab-card[data-side="A"]');
   const b = page.locator('.ms-ab-card[data-side="B"]');
   await a.click();

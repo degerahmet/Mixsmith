@@ -7,7 +7,8 @@ async function openHistory(page: Page) {
   await expect(page.getByRole("list", { name: "Versions, newest first" })).toBeVisible();
 }
 
-const row = (page: Page, text: string | RegExp) => page.locator(".vh-row").filter({ hasText: text });
+const row = (page: Page, text: string | RegExp) =>
+  page.locator(".vh-row").filter({ hasText: text });
 
 test("edits become versions that can be named, compared, and restored", async ({
   page,

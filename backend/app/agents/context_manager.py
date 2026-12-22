@@ -33,6 +33,7 @@ from app.tools.registry import ToolRegistry
 MAX_LEVEL = 3
 SUMMARY_TOKENS = 400
 MAX_NAME = 80
+MAX_LOST = 8
 TRACK_METRICS = ("integrated_lufs", "true_peak_dbtp", "sample_peak_dbfs", "crest_factor_db")
 MIX_METRICS = (*TRACK_METRICS, "loudness_range_lu", "correlation", "clipping")
 
@@ -182,6 +183,11 @@ def project_state(data: ContextInput, level: int) -> dict[str, Any]:
             "measured": data.measurements.get("mix"),
         },
     }
+    if facts.imported_from:
+        state["imported"] = {
+            "from": clean_label(facts.imported_from),
+            "not_carried_over": [clean_label(text) for text in facts.not_imported[:MAX_LOST]],
+        }
     if len(tracks) < len(facts.tracks):
         state["other_tracks"] = len(facts.tracks) - len(tracks)
     if facts.references:

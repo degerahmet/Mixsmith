@@ -74,7 +74,6 @@ from app.schemas.assistant import PreviewCheck, RunPreview, TrackRef
 from app.schemas.audio import RenderCreate
 from app.services import conversations, renders
 from app.services import history as version_history
-from app.services import preferences as sound_profile
 from app.services import sessions as session_service
 from app.services import tracks as track_service
 from app.tools.registry import ToolRegistry
@@ -719,7 +718,7 @@ class _Run:
                 for row in conversations.list_preferences(db, project)
                 if row.status == "confirmed"
             ]
-            preferences += sound_profile.prompt_lines(db, project)
+            preferences += facts.preferences
             history, actions, decisions = self.history(db)
             conversation = db.get_one(AgentConversation, self.conversation_id)
             old = Summary.model_validate(conversation.summary) if conversation.summary else None

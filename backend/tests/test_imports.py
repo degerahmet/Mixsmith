@@ -14,6 +14,7 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
+from app.agents.context import load_facts
 from app.audio.types import AudioBuffer
 from app.core.config import settings
 from app.importers import safe
@@ -21,6 +22,7 @@ from app.importers.model import ProjectImportError
 from app.importers.units import TempoMap, TempoPoint
 from app.services import imports, jobs
 from tests.audio_signals import noise, silence, sine
+from tests.conftest import TestingSession
 from tests.project_files import (
     ableton,
     ableton_clip,
@@ -554,3 +556,13 @@ def test_the_import_is_the_first_version(client: TestClient) -> None:
     base = f"/api/projects/{result['project_id']}/sessions/{result['session_id']}"
     revisions = client.get(f"{base}/revisions").json()
     assert revisions["items"][-1]["summary"] == "Imported from REAPER"
+
+
+def test_the_assistant_knows_what_was_left_behind(client: TestClient) -> None:
+    effects = '<FXCHAIN\n <VST "VST3: Glue (Acme)" glue.vst3 0 ""\n >\n >'
+    project = reaper(reaper_track("Bass", reaper_item("a.wav"), extra=effects))
+    result = commit(client, inspect(client, {"s.rpp": project, "a.wav": wav(noise(1.0))})["id"])
+    with TestingSession() as db:
+        facts = load_facts(db, result["project_id"], result["session_id"])
+    assert facts.imported_from == "REAPER"
+    assert facts.not_imported == ("Bass: Plugins are not carried over: Glue (Acme).",)

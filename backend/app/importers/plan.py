@@ -218,7 +218,7 @@ def _plugins_lost(plugins: list[Plugin], track: str, note: _Note) -> None:
     if mapped:
         note("changed", "effects", f"Rebuilt with Mixsmith effects: {_names(mapped)}.", track)
     if lost:
-        note("lost", "effects", f"Not carried over: {_names(lost)}.", track)
+        note("lost", "effects", f"Plugins are not carried over: {_names(lost)}.", track)
 
 
 def _describe_losses(track: SourceTrack, note: _Note) -> None:

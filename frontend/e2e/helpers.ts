@@ -52,15 +52,18 @@ export async function createProject(
   const sessionId = project.sessions[0]!.id;
   const tracks: TestProject["tracks"] = [];
   for (const stem of stems) {
-    const response = await request.post(`/api/projects/${project.id}/sessions/${sessionId}/tracks`, {
-      multipart: {
-        files: {
-          name: `${stem.name}.wav`,
-          mimeType: "audio/wav",
-          buffer: sineWav(stem.hz, seconds, stem.amplitude),
+    const response = await request.post(
+      `/api/projects/${project.id}/sessions/${sessionId}/tracks`,
+      {
+        multipart: {
+          files: {
+            name: `${stem.name}.wav`,
+            mimeType: "audio/wav",
+            buffer: sineWav(stem.hz, seconds, stem.amplitude),
+          },
         },
       },
-    });
+    );
     expect(response.ok()).toBeTruthy();
     tracks.push(...((await response.json()) as { tracks: TestProject["tracks"] }).tracks);
   }

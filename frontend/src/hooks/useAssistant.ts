@@ -236,3 +236,9 @@ export function useAssistantView(projectId: string) {
   );
   return [view, update] as const;
 }
+
+/** Put a text in the composer of a project. The user still has to send it. */
+export function prefillAssistant(projectId: string, draft: string) {
+  views.set(projectId, { ...(views.get(projectId) ?? DEFAULT_VIEW), draft });
+  for (const listener of viewListeners) listener();
+}
