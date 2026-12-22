@@ -53,6 +53,7 @@ from app.schemas.mastering import (
     MasteringStatus,
     MasteringSummary,
     ProfileRead,
+    ProfileSave,
     ReorderRequest,
     SourceInfo,
     SourceKind,
@@ -507,6 +508,22 @@ def remove_effect(
     with _errors():
         item = masters.remove_effect(db, item, effect_id, expected_revision)
     return detail(db, project, item)
+
+
+@router.post(
+    ITEM + "/profile",
+    response_model=ProfileRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Save this session's profile, controls, and targets as a custom profile",
+    responses=ERRORS,
+)
+def save_session_profile(
+    project_id: str, mastering_id: str, payload: ProfileSave, db: SessionDep
+) -> ProfileRead:
+    item = _item(db, get_project(db, project_id), mastering_id)
+    with _errors():
+        saved = mastering_profiles.save(masters.as_profile(item, payload.name, payload.description))
+    return ProfileRead(**saved.model_dump(), built_in=False)
 
 
 @router.post(

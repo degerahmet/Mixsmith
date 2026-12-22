@@ -171,7 +171,30 @@ export const PARAMS: Record<EffectType, ParamSpec[]> = {
       advanced: true,
     },
   ],
+  stereo_width: [
+    {
+      key: "width",
+      label: "Width",
+      min: 0,
+      max: 2,
+      step: 0.01,
+      format: formatPercent,
+      origin: 1,
+    },
+  ],
 };
+
+/** Shown for stereo width while the low end is centered (mono_below_hz is not null). */
+export const MONO_BELOW_PARAM: ParamSpec = {
+  key: "mono_below_hz",
+  label: "Center below",
+  min: 20,
+  max: 500,
+  step: 1,
+  format: formatHz,
+  log: true,
+};
+export const DEFAULT_MONO_BELOW_HZ = 120;
 
 export const BAND_PARAMS: ParamSpec[] = [
   freq("Frequency"),
@@ -202,6 +225,7 @@ export const DEFAULTS: { [T in EffectType]: EffectOf<T> } = {
     release_ms: 100,
     makeup_gain_db: 0,
     mix: 1,
+    link_channels: false,
   },
   limiter: {
     type: "limiter",
@@ -221,7 +245,15 @@ export const DEFAULTS: { [T in EffectType]: EffectOf<T> } = {
     dry_level: 0.8,
     width: 1,
   },
-  saturation: { type: "saturation", enabled: true, drive_db: 6, mix: 1, output_gain_db: 0 },
+  saturation: {
+    type: "saturation",
+    enabled: true,
+    drive_db: 6,
+    mix: 1,
+    output_gain_db: 0,
+    oversampling: 1,
+  },
+  stereo_width: { type: "stereo_width", enabled: true, width: 1, mono_below_hz: null },
 };
 
 export interface EffectMeta {
@@ -238,6 +270,11 @@ export const META: Record<EffectType, EffectMeta> = {
   limiter: { name: "Limiter", icon: "activity", description: "Catch peaks under a ceiling" },
   saturation: { name: "Saturation", icon: "sparkles", description: "Add warmth and grit" },
   reverb: { name: "Reverb", icon: "headphones", description: "Place it in a room" },
+  stereo_width: {
+    name: "Stereo width",
+    icon: "maximize",
+    description: "Narrow or widen the sides",
+  },
   gain: { name: "Gain", icon: "volume", description: "Turn the level up or down" },
   pan: { name: "Pan", icon: "audio-lines", description: "Place it left or right" },
 };
@@ -250,6 +287,7 @@ export const EFFECT_ORDER: EffectType[] = [
   "compressor",
   "saturation",
   "reverb",
+  "stereo_width",
   "limiter",
   "gain",
   "pan",

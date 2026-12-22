@@ -104,6 +104,11 @@ class MasteringRename(_Request):
     name: Name
 
 
+class ProfileSave(_Request):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    description: str = Field(default="", max_length=400)
+
+
 class CandidateCreate(_Revisioned):
     """Omit the region to render the full track."""
 

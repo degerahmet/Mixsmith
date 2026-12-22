@@ -238,6 +238,21 @@ def test_manual_chain_edits_undo_and_conflicts(client: TestClient, project: Json
     assert client.post(f"{url}/undo", json={}).status_code == 409
 
 
+def test_a_session_can_be_saved_as_a_custom_profile(client: TestClient, project: Json) -> None:
+    item = start(client, project, track_id=project["track"]["id"], controls={"bass": 1.0})
+    url = f"{base(project)}/{item['id']}"
+    client.patch(f"{url}/targets", json={"integrated_lufs": -11.0, "true_peak_dbtp": -1.5})
+    saved = client.post(f"{url}/profile", json={"name": "My sound"})
+    assert saved.status_code == 201
+    body = saved.json()
+    assert (body["target_lufs"], body["true_peak_ceiling_db"]) == (-11.0, -1.5)
+    assert body["tone"]["bass_db"] == 2.0 and body["built_in"] is False
+    names = [p["name"] for p in client.get("/api/mastering/profiles").json()]
+    assert "My sound" in names
+    assert client.post(f"{url}/profile", json={"name": "balanced"}).status_code == 422
+    assert client.delete("/api/mastering/profiles/My sound").status_code == 204
+
+
 def test_reset_returns_an_effect_to_its_generated_settings(
     client: TestClient, project: Json
 ) -> None:

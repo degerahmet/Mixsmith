@@ -520,6 +520,21 @@ def _generate(
     )
 
 
+def as_profile(item: MasteringSession, name: str, description: str) -> MasteringProfile:
+    """The session's profile with its controls and targets mixed in, under a new name."""
+    profile = mastering.apply_controls(
+        MasteringProfile.model_validate(item.profile), BasicControls.model_validate(item.controls)
+    )
+    changes: dict[str, Any] = {"name": name, "description": description}
+    if item.config is not None:
+        targets = config_of(item).targets
+        changes["true_peak_ceiling_db"] = targets.true_peak_dbtp
+        changes["max_limiter_reduction_db"] = targets.max_limiter_reduction_db
+        if targets.integrated_lufs is not None:
+            changes["target_lufs"] = targets.integrated_lufs
+    return MasteringProfile.model_validate({**profile.model_dump(), **changes})
+
+
 # Changing settings
 
 
