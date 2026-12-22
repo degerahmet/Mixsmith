@@ -245,7 +245,7 @@ def wait_idle(timeout: float = 60.0) -> None:
         time.sleep(0.02)
 
 
-def wait_for[T: (MasteringSession, MasteringCandidate, MasteringExport)](
+def wait_for[T: MasteringSession | MasteringCandidate | MasteringExport](
     db: Session, row: T, timeout: float
 ) -> T:
     """Wait up to ``timeout`` seconds for a row to leave the queue, then return it reloaded."""
@@ -412,6 +412,33 @@ def reference_report(project: Project, file_name: str) -> PremasterReport:
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(report.model_dump_json(), encoding="utf-8")
     return report
+
+
+def measure_source(
+    project: Project,
+    *,
+    session: AudioSession | None = None,
+    render: Render | None = None,
+    track: Track | None = None,
+) -> tuple[str, PremasterReport]:
+    """Measure a possible source without creating anything. Returns its name and report."""
+    if session is not None:
+        if not session.tracks:
+            raise MasteringError("The session has no tracks. Import audio first.")
+        mix_tracks, master = renders.build_mix(project, renders.snapshot(project, session))
+        rate = session.sample_rate
+        audio = mixer.render(mix_tracks, master, mixer.RenderOptions(sample_rate=rate))
+        return session.name, premaster.analyze(audio, rate)
+    if render is not None:
+        path = renders.render_file(project, render)
+        if render.status != "done" or path is None or not path.is_file():
+            raise MasteringError("The render has no finished file")
+        audio, rate = io.load(path)
+        return path.name, premaster.analyze(audio, rate)
+    if track is None:
+        raise MasteringError("Choose a session, a render, or a track")
+    audio, rate = io.load(tracks.track_path(project, track))
+    return track.name, premaster.analyze(audio, rate)
 
 
 def _prepare(mastering_id: str, targets: dict[str, Any] | None) -> None:

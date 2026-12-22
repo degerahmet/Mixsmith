@@ -26,13 +26,22 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.agents.base import CancelToken
-from app.agents.policies import HEAVY_TOOLS, MAX_GAIN_CHANGE_DB, SAFE_RANGES, changes_session
+from app.agents.policies import (
+    HEAVY_TOOLS,
+    MASTERING_TOOLS,
+    MAX_GAIN_CHANGE_DB,
+    SAFE_RANGES,
+    changes_session,
+)
 from app.agents.resources import ResourceManager, ResourceUnavailableError
 from app.tools.registry import ProjectScope, ToolContext, ToolRegistry, ToolSpec
 
 MAX_ATTEMPTS = 3
 MAX_IDENTICAL_READS = 2
 RENDER_TOOLS = frozenset({"render_preview", "export_audio"})
+# Mastering tools that start a background job and report its id until it is finished.
+MASTERING_JOBS = frozenset({"create_mastering_session", "render_master_preview", "export_master"})
+MASTER_SOURCE_TOOLS = frozenset({"create_mastering_session", "analyze_premaster"})
 # Filled in by the toolbox; small models never see them.
 HIDDEN_FIELDS = frozenset(
     {"project_id", "expected_revision", "wait_seconds", "refresh", "position", "enabled"}
@@ -136,6 +145,10 @@ class Toolbox:
             and self.session_id is not None
         ):
             args.setdefault("session_id", self.session_id)
+        # Without a source, mastering means the mix that is open in the studio.
+        sources = ("session_id", "render_id", "track_id")
+        if name in MASTER_SOURCE_TOOLS and not any(args.get(key) for key in sources):
+            args["session_id"] = self.session_id
         if "expected_revision" in fields and args.get("expected_revision") is None:
             if self.revision is None:
                 self.revision = self._read_revision()
@@ -221,6 +234,8 @@ class Toolbox:
             return failure("cancelled", "The user stopped this request")
         if name in RENDER_TOOLS:
             return self._render(name, args)
+        if name in MASTERING_JOBS:
+            return self._mastering_job(name, args)
         if name in HEAVY_TOOLS:
             return self._heavy(name, args)
         return self.registry.call(name, args, self.context)
@@ -265,6 +280,20 @@ class Toolbox:
             result = self._full.call("get_render", {**look, "wait_seconds": 0.5}, self.context)
         return result
 
+    def _mastering_job(self, name: str, args: Json) -> Json:
+        """Start a mastering job and follow it, so stopping the request stops the job."""
+        result = self.registry.call(name, {**args, "wait_seconds": 0}, self.context)
+        while result.get("ok") and not result["result"].get("finished"):
+            look = {"project_id": self.project_id, "job_id": result["result"]["job_id"]}
+            stopped = self._stopped()
+            if stopped is not None:
+                self._full.call("cancel_mastering_job", look, self.context)
+                return stopped
+            result = self._full.call(
+                "get_mastering_job", {**look, "wait_seconds": 0.5}, self.context
+            )
+        return result
+
     def _stopped(self) -> Json | None:
         if self.cancel.cancelled:
             return failure("cancelled", "The user stopped this request")
@@ -289,6 +318,11 @@ class Toolbox:
                 # Adding an effect again after removing it is a deliberate choice.
                 self._added.clear()
             return
+        if name in MASTERING_TOOLS:
+            # Mastering state changed without a new mix revision: earlier reads are stale.
+            self._reads.clear()
+            if name != "render_master_preview":
+                return
         # Reading the session shows the model its current revision; a measurement does not
         # show the settings, so it must not hide an edit made by the user.
         if name in ("get_session", "list_tracks") and isinstance(payload.get("revision"), int):
