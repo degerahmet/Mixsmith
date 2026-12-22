@@ -1,47 +1,34 @@
-"""Test setup: a separate database, a fresh schema per run, and empty tables per test.
+"""Test setup: a throwaway data folder, a fresh schema per run, and empty tables per test.
 
-The test database is DATABASE_URL with "_test" appended to the database name, or
-TEST_DATABASE_URL if you set it. It is created automatically if it does not exist.
+DATA_DIR and DATABASE_URL point at a temporary folder before the app is imported, so
+tests never touch your real projects. Set TEST_DATABASE_URL to run against another database.
 """
 
 import os
+import shutil
+import tempfile
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL, make_url
-from sqlalchemy.orm import Session, sessionmaker
+TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="mixsmith-test-"))
+os.environ["DATA_DIR"] = str(TEST_DATA_DIR)
+os.environ["DATABASE_URL"] = os.environ.get(
+    "TEST_DATABASE_URL", f"sqlite:///{TEST_DATA_DIR / 'test.db'}"
+)
 
-from app.core.config import settings
-from app.core.deps import get_db
-from app.db.base import Base
-from app.main import app
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
+
+from app.core.config import settings  # noqa: E402
+from app.core.deps import get_db  # noqa: E402
+from app.db.base import Base  # noqa: E402
+from app.db.session import create_db_engine  # noqa: E402
+from app.main import app  # noqa: E402
 
 AuthHeaders = dict[str, str]
 
-
-def _test_database_url() -> URL:
-    if url := os.environ.get("TEST_DATABASE_URL"):
-        return make_url(url)
-    url = make_url(settings.database_url)
-    return url.set(database=f"{url.database}_test")
-
-
-def _create_database_if_missing(url: URL) -> None:
-    admin_engine = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
-    with admin_engine.connect() as conn:
-        exists = conn.scalar(
-            text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": url.database}
-        )
-        if not exists:
-            conn.execute(text(f'CREATE DATABASE "{url.database}"'))
-    admin_engine.dispose()
-
-
-TEST_URL = _test_database_url()
-_create_database_if_missing(TEST_URL)
-engine = create_engine(TEST_URL)
+engine = create_db_engine(settings.database_url)
 TestingSession = sessionmaker(bind=engine, expire_on_commit=False)
 
 
@@ -52,14 +39,17 @@ def schema() -> Iterator[None]:
     yield
     Base.metadata.drop_all(engine)
     engine.dispose()
+    shutil.rmtree(TEST_DATA_DIR, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
-def clean_tables() -> Iterator[None]:
+def clean_state() -> Iterator[None]:
     yield
-    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
     with engine.begin() as conn:
-        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(table.delete())
+    for folder in (settings.projects_dir, settings.data_dir / "trash"):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 @pytest.fixture

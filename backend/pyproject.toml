@@ -1,7 +1,7 @@
 [project]
-name = "app"
-version = "0.1.0"
-description = "FastAPI backend for fastapi-react-starter"
+name = "mixsmith"
+dynamic = ["version"]
+description = "Local-first AI mixing and mastering studio (FastAPI backend)"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi~=0.168.1",
@@ -10,7 +10,6 @@ dependencies = [
     "alembic~=1.20",
     "pydantic[email]~=2.14",
     "pydantic-settings~=2.16",
-    "psycopg[binary]~=3.3",
     "pyjwt~=2.15",
     "argon2-cffi~=25.1",
     "python-multipart~=0.0.35",
@@ -30,6 +29,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["app"]
+
+[tool.setuptools.dynamic]
+version = { attr = "app.__version__" }
 
 [tool.ruff]
 line-length = 100

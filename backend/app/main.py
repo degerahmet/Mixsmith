@@ -4,16 +4,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import api_router, health
-from app.core.config import DEV_SECRET_KEY, settings
+from app.core.config import APP_NAME, APP_VERSION, DEV_SECRET_KEY, settings
 from app.core.errors import register_error_handlers
 
 logger = logging.getLogger(__name__)
 
 TAGS = [
-    {"name": "auth", "description": "Register and log in."},
+    {"name": "projects", "description": "Mixing projects, their settings, sessions, and workspaces."},
+    {"name": "system", "description": "Version and local data locations."},
+    {"name": "auth", "description": "Optional accounts (not used by the studio)."},
     {"name": "users", "description": "The current user."},
     {"name": "items", "description": "Example CRUD resource owned by the current user."},
-    {"name": "health", "description": "Liveness and database check."},
+    {"name": "health", "description": "Liveness, database check, and version."},
 ]
 
 
@@ -22,8 +24,9 @@ def create_app() -> FastAPI:
         logger.warning("Using the development SECRET_KEY. Set a real one before deploying.")
 
     app = FastAPI(
-        title="FastAPI React Starter",
-        version="0.1.0",
+        title=APP_NAME,
+        version=APP_VERSION,
+        description="Local-first AI mixing and mastering studio.",
         openapi_tags=TAGS,
     )
     # Tokens travel in the Authorization header, not cookies, so credentials stay off.
