@@ -27,7 +27,7 @@ prove it), **partial**, **blocked**, **pending**.
 
 ## Test results
 
-Commit `COMMIT`, Linux, 2026-12-22:
+Commit `2974335`, Linux, 2026-12-22:
 
 | Command | Result |
 | --- | --- |
