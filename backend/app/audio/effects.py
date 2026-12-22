@@ -31,7 +31,7 @@ class EffectBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # A bypassed effect stays in the chain with its settings but does not process audio.
-    enabled: bool = True
+    enabled: bool = Field(default=True, description="False bypasses the effect but keeps it")
 
 
 class GainEffect(EffectBase):
@@ -61,48 +61,68 @@ class LowPassEffect(EffectBase):
 class EQBand(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["peak", "low_shelf", "high_shelf"] = "peak"
-    frequency_hz: Frequency = 1_000.0
-    gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
-    q: float = Field(default=0.7071, ge=0.1, le=18.0)
+    kind: Literal["peak", "low_shelf", "high_shelf"] = Field(
+        default="peak", description="Bell (peak) or shelf filter"
+    )
+    frequency_hz: Frequency = Field(
+        default=1_000.0, description="Center (peak) or corner (shelf) frequency in Hz"
+    )
+    gain_db: float = Field(
+        default=0.0, ge=-24.0, le=24.0, description="Boost (positive) or cut (negative) in dB"
+    )
+    q: float = Field(
+        default=0.7071, ge=0.1, le=18.0, description="Bandwidth: higher is narrower (0.7 is broad)"
+    )
     enabled: bool = True
 
 
 class ParametricEQEffect(EffectBase):
     type: Literal["eq"] = "eq"
-    bands: list[EQBand] = Field(default_factory=list, max_length=MAX_EQ_BANDS)
+    bands: list[EQBand] = Field(
+        default_factory=list, max_length=MAX_EQ_BANDS, description="EQ bands, applied in order"
+    )
 
 
 class CompressorEffect(EffectBase):
     type: Literal["compressor"] = "compressor"
-    threshold_db: float = Field(default=-18.0, ge=-60.0, le=0.0)
-    ratio: float = Field(default=3.0, ge=1.0, le=30.0)
-    attack_ms: float = Field(default=10.0, ge=0.1, le=500.0)
-    release_ms: float = Field(default=100.0, ge=1.0, le=5_000.0)
-    makeup_gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
+    threshold_db: float = Field(
+        default=-18.0, ge=-60.0, le=0.0, description="Level above which gain is reduced, dBFS"
+    )
+    ratio: float = Field(
+        default=3.0, ge=1.0, le=30.0, description="Compression ratio, e.g. 4 = 4:1"
+    )
+    attack_ms: float = Field(default=10.0, ge=0.1, le=500.0, description="Attack time in ms")
+    release_ms: float = Field(default=100.0, ge=1.0, le=5_000.0, description="Release time in ms")
+    makeup_gain_db: float = Field(
+        default=0.0, ge=-24.0, le=24.0, description="Gain added after compression, dB"
+    )
     # Parallel compression: 0 is the dry signal, 1 is fully compressed.
-    mix: Mix = 1.0
+    mix: Mix = Field(default=1.0, description="Parallel blend: 0 dry, 1 fully compressed")
 
 
 class LimiterEffect(EffectBase):
     """Look-ahead brickwall limiter; see ``dsp.limit``."""
 
     type: Literal["limiter"] = "limiter"
-    ceiling_db: float = Field(default=-1.0, ge=-24.0, le=0.0)
+    ceiling_db: float = Field(
+        default=-1.0, ge=-24.0, le=0.0, description="Maximum output peak (dBTP with true_peak)"
+    )
     # Drive into the limiter. Raising it makes the result louder, up to the ceiling.
-    input_gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
-    release_ms: float = Field(default=100.0, ge=1.0, le=2_000.0)
-    lookahead_ms: float = Field(default=5.0, ge=0.5, le=20.0)
-    true_peak: bool = True
+    input_gain_db: float = Field(
+        default=0.0, ge=-24.0, le=24.0, description="Drive into the limiter; raise to get louder"
+    )
+    release_ms: float = Field(default=100.0, ge=1.0, le=2_000.0, description="Release time in ms")
+    lookahead_ms: float = Field(default=5.0, ge=0.5, le=20.0, description="Look-ahead in ms")
+    true_peak: bool = Field(default=True, description="Limit oversampled (true) peaks")
 
 
 class ReverbEffect(EffectBase):
     type: Literal["reverb"] = "reverb"
-    room_size: Mix = 0.5
-    damping: Mix = 0.5
-    wet_level: Mix = 0.25
-    dry_level: Mix = 0.8
-    width: Mix = 1.0
+    room_size: Mix = Field(default=0.5, description="0 small room to 1 large hall")
+    damping: Mix = Field(default=0.5, description="High-frequency damping of the tail")
+    wet_level: Mix = Field(default=0.25, description="Reverb level, 0 to 1")
+    dry_level: Mix = Field(default=0.8, description="Direct signal level, 0 to 1")
+    width: Mix = Field(default=1.0, description="Stereo width of the tail, 0 to 1")
 
 
 class SaturationEffect(EffectBase):

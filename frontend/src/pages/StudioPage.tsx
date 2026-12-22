@@ -1,18 +1,51 @@
-import { type DragEvent, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  type DragEvent,
+  type ReactNode,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Panel } from "react-resizable-panels";
+import { useParams } from "react-router";
 
 import { suggestions as buildSuggestions, type Suggestion } from "../audio/suggestions";
-import { usePlayback } from "../audio/usePlayback";
+import { useSessionPlayback } from "../audio/playback";
 import { AUDIO_ACCEPT, isAudioFileName } from "../api/audio";
 import { ApiError, errorMessage } from "../api/client";
 import type { ProjectDetail, Render, Track } from "../api/types";
-import { EmptyState, ErrorMessage, Loading } from "../components/Status";
+import { ErrorMessage, Loading } from "../components/Status";
+import { markOpened } from "../components/projects/recent";
 import { AnalysisPanel } from "../components/studio/AnalysisPanel";
-import { ASSISTANT_MAX, ASSISTANT_MIN, AssistantPanel } from "../components/studio/AssistantPanel";
+import { AssistantPanel } from "../components/studio/AssistantPanel";
+import { ChannelList } from "../components/studio/ChannelList";
+import { EffectChain } from "../components/studio/EffectChain";
 import { Mixer } from "../components/studio/Mixer";
 import { SettingsDialog } from "../components/studio/SettingsDialog";
 import { StudioToolbar } from "../components/studio/StudioToolbar";
-import { Timeline } from "../components/studio/Timeline";
+import { Timeline, TimelineZoom } from "../components/studio/Timeline";
+import { useMediaQuery } from "../components/studio/workspace/useMediaQuery";
+import { useWorkspace, type Workspace } from "../components/studio/workspace/useWorkspace";
+import {
+  PanelFrame,
+  ViewMenu,
+  WorkspaceGroup,
+  WorkspaceSeparator,
+} from "../components/studio/workspace/WorkspaceGroup";
+import { Button, ButtonLink } from "../components/ui/Button";
+import { Icon } from "../components/ui/Icon";
+import { SegmentedControl, TabPanel, Tabs } from "../components/ui/Tabs";
+import { useToast } from "../components/ui/useToast";
+import { spring, transition } from "../design/motion";
+import {
+  type GroupKey,
+  type LayoutItemId,
+  RULER_HEIGHT,
+  TRACK_ROW_HEIGHT,
+} from "../design/workspaceLayout";
+import { trackStyle, useTrackColors } from "../design/trackColors";
 import { useProject } from "../hooks/useProjects";
 import {
   useCreateRender,
@@ -27,7 +60,8 @@ import {
   useUpdateTrack,
 } from "../hooks/useStudio";
 
-const ASSISTANT_STORAGE_KEY = "mixsmith.assistant";
+/** Collapsed panels keep their header (vertical) or a rail (horizontal), in px. */
+const COLLAPSED_PX = 40;
 const DEFAULT_ZOOM = 40;
 // Stable while loading, so effects that depend on the track list do not loop.
 const NO_TRACKS: Track[] = [];
@@ -51,9 +85,9 @@ export function StudioPage() {
           <section className="card narrow-card">
             <h1>Project not found</h1>
             <p className="muted">It may have been deleted.</p>
-            <Link to="/projects" className="btn btn-primary">
+            <ButtonLink to="/projects" variant="primary" icon="chevron-left">
               Back to projects
-            </Link>
+            </ButtonLink>
           </section>
         </div>
       );
@@ -69,6 +103,8 @@ export function StudioPage() {
 
 function Studio({ project }: { project: ProjectDetail }) {
   const [sessionId, setSessionId] = useState(project.sessions[0]?.id);
+  // Remember the project for "Recently opened" on the projects page (this machine only).
+  useEffect(() => markOpened(project.id), [project.id]);
   if (sessionId === undefined) {
     return (
       <div className="studio studio-centered">
@@ -87,24 +123,6 @@ function Studio({ project }: { project: ProjectDetail }) {
   );
 }
 
-function readAssistantPrefs(): { open: boolean; width: number } {
-  try {
-    const stored = JSON.parse(localStorage.getItem(ASSISTANT_STORAGE_KEY) ?? "{}") as {
-      open?: unknown;
-      width?: unknown;
-    };
-    return {
-      open: typeof stored.open === "boolean" ? stored.open : true,
-      width:
-        typeof stored.width === "number"
-          ? Math.min(ASSISTANT_MAX, Math.max(ASSISTANT_MIN, stored.width))
-          : 320,
-    };
-  } catch {
-    return { open: true, width: 320 };
-  }
-}
-
 /** A render of the whole session (not a window), which can stand for the mix. */
 function isFullMix(render: Render): boolean {
   return render.start_seconds === 0 && render.duration_seconds === null;
@@ -114,12 +132,54 @@ function isActive(render: Render): boolean {
   return render.status === "queued" || render.status === "running";
 }
 
-function isTyping(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName))
-  );
+function sameIds(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
 }
+
+const NO_IDS: ReadonlySet<number> = new Set();
+
+/** Render the visible items of a group with a separator between neighbours. */
+function interleave(
+  ws: Workspace,
+  group: GroupKey,
+  items: { id: LayoutItemId; node: ReactNode }[],
+  separatorLabel: (before: LayoutItemId, after: LayoutItemId) => string,
+): ReactNode[] {
+  const out: ReactNode[] = [];
+  items.forEach((item, index) => {
+    const previous = items[index - 1];
+    if (previous) {
+      out.push(
+        <WorkspaceSeparator
+          key={`sep-${previous.id}-${item.id}`}
+          ws={ws}
+          group={group}
+          label={separatorLabel(previous.id, item.id)}
+        />,
+      );
+    }
+    out.push(item.node);
+  });
+  return out;
+}
+
+const ITEM_NAMES: Record<LayoutItemId, string> = {
+  channels: "channels",
+  center: "editor",
+  assistant: "assistant",
+  timeline: "timeline",
+  lower: "mixer area",
+  mixer: "mixer",
+  inspector: "effects and analysis",
+};
+
+function resizeLabel(before: LayoutItemId, after: LayoutItemId) {
+  return `Resize ${ITEM_NAMES[before]} and ${ITEM_NAMES[after]}`;
+}
+
+type NarrowTab = "timeline" | "mixer" | "assistant";
 
 function SessionStudio({
   project,
@@ -137,7 +197,14 @@ function SessionStudio({
   const master = masterQuery.data;
   const renders = rendersQuery.data ?? [];
 
-  const { engine, snapshot } = usePlayback(project.id, tracks, master?.gain_db ?? 0);
+  const sessionName = project.sessions.find((s) => s.id === sessionId)?.name ?? "Session";
+  // The shared playback controller lives above the router: switching layouts or modes
+  // never remounts or restarts audio.
+  const { engine, snapshot } = useSessionPlayback(
+    { projectId: project.id, projectName: project.name, sessionId, sessionName },
+    tracks,
+    master?.gain_db ?? 0,
+  );
   const updateTrack = useUpdateTrack(project.id, sessionId);
   const updateMaster = useUpdateMaster(project.id, sessionId);
   const deleteTrack = useDeleteTrack(project.id);
@@ -151,37 +218,80 @@ function SessionStudio({
   const [processed, setProcessed] = useState(false);
   const trackAnalysis = useTrackAnalysis(project.id, selected, processed);
 
+  const ws = useWorkspace();
+  const narrow = useMediaQuery("(max-width: 900px)");
+  const [narrowTab, setNarrowTab] = useState<NarrowTab>(() =>
+    ws.mode === "agent" ? "assistant" : "timeline",
+  );
+
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [assistant, setAssistant] = useState(readAssistantPrefs);
   const [importNotes, setImportNotes] = useState<string[]>([]);
   const [rejected, setRejected] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [busySuggestion, setBusySuggestion] = useState<string | null>(null);
+  const [inspector, setInspector] = useState<"effects" | "analysis">("analysis");
+  const [fxTarget, setFxTarget] = useState<"track" | "master">("track");
+  const [referencedIds, setReferencedIds] = useState<number[]>([]);
+  const [processingIds, setProcessingIds] = useState<ReadonlySet<number>>(NO_IDS);
+  const colorOf = useTrackColors(project.id);
+  const toast = useToast();
+  const session = project.sessions.find((s) => s.id === sessionId);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
 
-  useEffect(() => {
-    localStorage.setItem(ASSISTANT_STORAGE_KEY, JSON.stringify(assistant));
-  }, [assistant]);
-
-  // Space toggles playback, unless a control has focus.
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.code !== "Space" || isTyping(event.target) || settingsOpen) return;
-      event.preventDefault();
-      if (engine.getSnapshot().playing) engine.pause();
-      else void engine.play();
+  // Channel list and timeline lanes scroll together vertically.
+  const channelScroll = useRef<HTMLDivElement | null>(null);
+  const laneScroll = useRef<HTMLDivElement | null>(null);
+  const syncScroll = useCallback((source: HTMLDivElement, target: HTMLDivElement | null) => {
+    if (target && Math.abs(target.scrollTop - source.scrollTop) > 0.5) {
+      target.scrollTop = source.scrollTop;
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [engine, settingsOpen]);
+  }, []);
+  const onChannelScroll = (event: UIEvent<HTMLDivElement>) =>
+    syncScroll(event.currentTarget, laneScroll.current);
+  const onLaneScroll = (event: UIEvent<HTMLDivElement>) =>
+    syncScroll(event.currentTarget, channelScroll.current);
+
+  const onProcessingChange = useCallback((ids: ReadonlySet<number>) => {
+    setProcessingIds((current) => (sameIds(current, ids) ? current : new Set(ids)));
+  }, []);
+
+  const referencedTracks = referencedIds
+    .map((id) => tracks.find((track) => track.id === id))
+    .filter((track): track is Track => track !== undefined);
+
+  function addReference(track: Track) {
+    setReferencedIds((current) => (current.includes(track.id) ? current : [...current, track.id]));
+  }
 
   const exportRender = renders.find((render) => render.kind === "export");
   const mixRender = renders.find(
     (render) => render.status === "done" && render.analysis !== null && isFullMix(render),
   );
   const activeMixRender = renders.find((render) => isActive(render) && isFullMix(render));
+
+  // Tell the user when an export they started finishes (a real status change only).
+  const lastExport = useRef<{ id: string; status: string } | null>(null);
+  useEffect(() => {
+    const previous = lastExport.current;
+    lastExport.current = exportRender ? { id: exportRender.id, status: exportRender.status } : null;
+    if (!exportRender || !previous || previous.id !== exportRender.id) return;
+    if (previous.status === exportRender.status) return;
+    if (exportRender.status === "done") {
+      toast({
+        title: "Export ready",
+        description: exportRender.file_name ?? "Download it from the toolbar.",
+        tone: "success",
+      });
+    } else if (exportRender.status === "failed") {
+      toast({
+        title: "Export failed",
+        description: exportRender.error ?? undefined,
+        tone: "error",
+      });
+    }
+  }, [exportRender, toast]);
 
   const suggestionList = buildSuggestions({
     tracks,
@@ -202,6 +312,12 @@ function SessionStudio({
       onSuccess: (result) => {
         setImportNotes(result.warnings);
         if (result.tracks[0]) setSelectedId(result.tracks[0].id);
+        const count = result.tracks.length;
+        toast({
+          title: `Imported ${count} ${count === 1 ? "file" : "files"}`,
+          description: "Copied into the project. Your originals are untouched.",
+          tone: "success",
+        });
       },
     });
   }
@@ -259,9 +375,502 @@ function SessionStudio({
   };
 
   const trackError = updateTrack.error ?? deleteTrack.error ?? updateMaster.error;
+  const selectedColor = selected ? colorOf(selected).color : undefined;
+
+  function openEffects(target: number | "master") {
+    if (target === "master") setFxTarget("master");
+    else {
+      setSelectedId(target);
+      setFxTarget("track");
+    }
+    setInspector("effects");
+    if (narrow) {
+      setNarrowTab("mixer");
+      return;
+    }
+    if (ws.mode === "agent") ws.setMode("studio");
+    if (!ws.isVisible("inspector")) ws.toggleVisible("inspector");
+    else ws.expand("inspector");
+  }
+
+  function toggleAgent() {
+    const next = ws.mode === "agent" ? "studio" : "agent";
+    ws.setMode(next);
+    if (narrow) setNarrowTab(next === "agent" ? "assistant" : "timeline");
+  }
+
+  const chooseFiles = (
+    <label className="btn btn-primary btn-lg">
+      <Icon name="upload" size={19} />
+      Choose files
+      <input
+        type="file"
+        accept={AUDIO_ACCEPT}
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          if (files.length > 0) runImport(files);
+        }}
+      />
+    </label>
+  );
+
+  const agent = ws.mode === "agent";
+  const tracksReady = !tracksQuery.isPending && !tracksQuery.isError && tracks.length > 0;
+
+  // Timeline area: loading, error, the empty drop zone, or the lanes.
+  const timelineBody = tracksQuery.isPending ? (
+    <div className="ws-fill">
+      <Loading label="Loading tracks" />
+    </div>
+  ) : tracksQuery.isError ? (
+    <div className="ws-fill">
+      <ErrorMessage message={errorMessage(tracksQuery.error)} onRetry={tracksQuery.refetch} />
+    </div>
+  ) : tracks.length === 0 ? (
+    <div className="ws-fill">
+      <div className="dropzone-empty">
+        <span className="dropzone-icon" aria-hidden="true">
+          <Icon name="upload" size={30} />
+        </span>
+        <h2 className="type-section">Drop your audio here</h2>
+        <p className="muted">
+          Stems or a stereo mix in WAV, FLAC, MP3, or AIFF. Files are copied into this project; your
+          originals are never changed.
+        </p>
+        {chooseFiles}
+      </div>
+    </div>
+  ) : (
+    <Timeline
+      projectId={project.id}
+      tracks={tracks}
+      colorOf={colorOf}
+      engine={engine}
+      snapshot={snapshot}
+      zoom={zoom}
+      selectedId={selected?.id}
+      rowHeight={TRACK_ROW_HEIGHT}
+      rulerHeight={RULER_HEIGHT}
+      scrollRef={laneScroll}
+      onScroll={onLaneScroll}
+      onSelect={setSelectedId}
+      onCommitTrack={updateTrack.commit}
+      onRemoveTrack={(id) => deleteTrack.mutate(id)}
+    />
+  );
+
+  const zoomControls = tracksReady ? (
+    <TimelineZoom
+      zoom={zoom}
+      duration={snapshot.duration}
+      onZoom={setZoom}
+      getViewportWidth={() => laneScroll.current?.clientWidth ?? 800}
+    />
+  ) : undefined;
+
+  function channelList(variant: "studio" | "compact") {
+    return (
+      <ChannelList
+        projectId={project.id}
+        tracks={tracks}
+        colorOf={colorOf}
+        selectedId={selected?.id}
+        onSelect={(id) => {
+          setSelectedId(id);
+          // In Agent Only, picking a channel references it in the conversation.
+          if (variant === "compact") {
+            const track = tracks.find((t) => t.id === id);
+            if (track) addReference(track);
+          }
+        }}
+        onCommitTrack={updateTrack.commit}
+        onPreviewTrack={updateTrack.preview}
+        variant={variant}
+        rowHeight={TRACK_ROW_HEIGHT}
+        headerHeight={RULER_HEIGHT}
+        scrollRef={variant === "studio" ? channelScroll : undefined}
+        onScroll={variant === "studio" ? onChannelScroll : undefined}
+        processingIds={processingIds}
+        onReference={addReference}
+        onInspect={openEffects}
+      />
+    );
+  }
+
+  const mixerVisible = narrow
+    ? narrowTab === "mixer"
+    : !agent && ws.isVisible("mixer") && !ws.collapsed.has("mixer");
+
+  const mixer = (
+    <Mixer
+      tracks={tracks}
+      colorOf={colorOf}
+      master={master}
+      selectedId={selected?.id}
+      playing={snapshot.playing && mixerVisible}
+      trackLevels={(id) => engine.trackLevels(id)}
+      masterLevels={() => engine.masterLevels()}
+      onSelect={setSelectedId}
+      onPreviewTrack={updateTrack.preview}
+      onCommitTrack={updateTrack.commit}
+      onPreviewMaster={(gain_db) => updateMaster.preview({ gain_db })}
+      onCommitMaster={(gain_db) =>
+        master && updateMaster.commit({ gain_db, effects: master.effects })
+      }
+      onOpenEffects={openEffects}
+      processingIds={processingIds}
+    />
+  );
+
+  const inspectorBody = (
+    <Tabs
+      value={inspector}
+      onValueChange={setInspector}
+      label="Inspector"
+      size="sm"
+      className="inspector-tabs"
+      items={[
+        { value: "effects", label: "Effects", icon: "sliders" },
+        { value: "analysis", label: "Analysis", icon: "activity" },
+      ]}
+    >
+      <TabPanel value="effects" className="inspector-body">
+        <div className="inspector-target">
+          <SegmentedControl
+            value={fxTarget}
+            onValueChange={setFxTarget}
+            label="Effect chain to edit"
+            size="sm"
+            items={[
+              {
+                value: "track",
+                label: selected?.name ?? "Track",
+                icon: "audio-lines",
+                disabled: !selected,
+              },
+              { value: "master", label: "Master bus", icon: "headphones" },
+            ]}
+          />
+        </div>
+        {fxTarget === "track" && selected ? (
+          <EffectChain
+            key={selected.id}
+            title={selected.name}
+            effects={selected.effects}
+            style={selectedColor ? trackStyle(selectedColor) : undefined}
+            onChange={(effects) => updateTrack.commit(selected.id, { effects })}
+          />
+        ) : fxTarget === "master" && master ? (
+          <EffectChain
+            key="master"
+            title="Master bus"
+            effects={master.effects}
+            onChange={(effects) => updateMaster.commit({ gain_db: master.gain_db, effects })}
+          />
+        ) : fxTarget === "track" ? (
+          <p className="muted">Import audio to edit a track&apos;s effect chain.</p>
+        ) : (
+          <Loading label="Loading the master bus" />
+        )}
+      </TabPanel>
+      <TabPanel value="analysis" className="inspector-body">
+        <AnalysisPanel
+          settings={project.settings}
+          selected={selected}
+          trackAnalysis={trackAnalysis}
+          processed={processed}
+          onProcessedChange={setProcessed}
+          mixRender={mixRender}
+          activeMixRender={activeMixRender}
+          analyzeError={analyzeMix.error}
+          onAnalyzeMix={() => analyzeMix.mutate({ kind: "preview" })}
+        />
+      </TabPanel>
+    </Tabs>
+  );
+
+  function assistant(variant: "panel" | "full") {
+    return (
+      <AssistantPanel
+        projectId={project.id}
+        provider={project.settings.ai_provider}
+        suggestions={suggestionList}
+        busyId={busySuggestion}
+        error={suggestionError}
+        onAction={runSuggestion}
+        onOpenSettings={() => setSettingsOpen(true)}
+        variant={variant}
+        tracks={tracks}
+        colorOf={colorOf}
+        referencedTracks={referencedTracks}
+        onRemoveReference={(id) => setReferencedIds((current) => current.filter((x) => x !== id))}
+        onProcessingChange={onProcessingChange}
+      />
+    );
+  }
+
+  // Wide screens: nested resizable groups.
+  function renderWorkspace() {
+    if (ws.ids.root.length === 0) {
+      return (
+        <div className="ws-fill ws-empty">
+          <p className="muted">Every panel is hidden.</p>
+          <Button variant="primary" icon="reset" onClick={ws.resetLayout}>
+            Reset layout
+          </Button>
+        </div>
+      );
+    }
+
+    const rootItems: { id: LayoutItemId; node: ReactNode }[] = [];
+    for (const id of ws.ids.root) {
+      if (id === "channels") {
+        rootItems.push({
+          id,
+          node: (
+            <Panel
+              key="channels"
+              {...ws.panel("channels")}
+              className="ws-slot"
+              collapsible
+              {...(agent
+                ? {
+                    // Agent Only: a narrow icon rail beside the full-size conversation.
+                    minSize: 56,
+                    maxSize: 96,
+                    collapsedSize: 0,
+                    groupResizeBehavior: "preserve-pixel-size" as const,
+                  }
+                : {
+                    minSize: 180,
+                    maxSize: "45%",
+                    collapsedSize: COLLAPSED_PX,
+                    groupResizeBehavior: "preserve-pixel-size" as const,
+                  })}
+            >
+              <PanelFrame
+                ws={ws}
+                id="channels"
+                icon="list"
+                axis="horizontal"
+                bare={agent}
+                count={tracks.length}
+                className={agent ? "ws-channel-rail" : "ws-channels"}
+              >
+                {tracksQuery.isPending ? (
+                  <Loading label="Loading tracks" />
+                ) : (
+                  channelList(agent ? "compact" : "studio")
+                )}
+              </PanelFrame>
+            </Panel>
+          ),
+        });
+      } else if (id === "assistant") {
+        rootItems.push({
+          id,
+          node: (
+            <Panel
+              key="assistant"
+              {...ws.panel("assistant")}
+              className="ws-slot"
+              collapsible={!agent}
+              minSize={agent ? 320 : 280}
+              collapsedSize={agent ? undefined : COLLAPSED_PX}
+            >
+              <PanelFrame
+                ws={ws}
+                id="assistant"
+                icon="sparkles"
+                axis="horizontal"
+                bare={agent}
+                className={agent ? "ws-conversation" : "ws-assistant"}
+              >
+                {assistant(agent ? "full" : "panel")}
+              </PanelFrame>
+            </Panel>
+          ),
+        });
+      } else if (id === "center") {
+        rootItems.push({
+          id,
+          node: (
+            <Panel key="center" {...ws.panel("center")} className="ws-slot" minSize={320}>
+              <WorkspaceGroup ws={ws} group="center" orientation="vertical">
+                {interleave(ws, "center", centerItems(), resizeLabel)}
+              </WorkspaceGroup>
+            </Panel>
+          ),
+        });
+      }
+    }
+
+    return (
+      <WorkspaceGroup ws={ws} group="root" orientation="horizontal">
+        {interleave(ws, "root", rootItems, resizeLabel)}
+      </WorkspaceGroup>
+    );
+  }
+
+  function centerItems() {
+    const items: { id: LayoutItemId; node: ReactNode }[] = [];
+    for (const id of ws.ids.center) {
+      if (id === "timeline") {
+        items.push({
+          id,
+          node: (
+            <Panel
+              key="timeline"
+              {...ws.panel("timeline")}
+              className="ws-slot"
+              minSize={120}
+              collapsible
+              collapsedSize={COLLAPSED_PX}
+            >
+              <PanelFrame
+                ws={ws}
+                id="timeline"
+                icon="layers"
+                axis="vertical"
+                actions={zoomControls}
+                className="ws-timeline"
+              >
+                {timelineBody}
+              </PanelFrame>
+            </Panel>
+          ),
+        });
+      } else if (id === "lower") {
+        items.push({
+          id,
+          node: (
+            <Panel
+              key="lower"
+              {...ws.panel("lower")}
+              className="ws-slot"
+              minSize={140}
+              collapsible
+              collapsedSize={COLLAPSED_PX}
+            >
+              <WorkspaceGroup ws={ws} group="lower" orientation="horizontal">
+                {interleave(ws, "lower", lowerItems(), resizeLabel)}
+              </WorkspaceGroup>
+            </Panel>
+          ),
+        });
+      }
+    }
+    return items;
+  }
+
+  function lowerItems() {
+    const items: { id: LayoutItemId; node: ReactNode }[] = [];
+    for (const id of ws.ids.lower) {
+      if (id === "mixer") {
+        items.push({
+          id,
+          node: (
+            <Panel
+              key="mixer"
+              {...ws.panel("mixer")}
+              className="ws-slot"
+              minSize={240}
+              collapsible
+              collapsedSize={COLLAPSED_PX}
+            >
+              <PanelFrame
+                ws={ws}
+                id="mixer"
+                icon="sliders"
+                axis="horizontal"
+                className="ws-mixer"
+                actions={
+                  <span className="panel-hint">
+                    Live playback applies gain, pan, mute, and solo; effects are heard in renders
+                  </span>
+                }
+              >
+                {mixer}
+              </PanelFrame>
+            </Panel>
+          ),
+        });
+      } else if (id === "inspector") {
+        items.push({
+          id,
+          node: (
+            <Panel
+              key="inspector"
+              {...ws.panel("inspector")}
+              className="ws-slot"
+              minSize={260}
+              collapsible
+              collapsedSize={COLLAPSED_PX}
+            >
+              <PanelFrame
+                ws={ws}
+                id="inspector"
+                icon="activity"
+                axis="horizontal"
+                className="ws-inspector"
+                style={selectedColor ? trackStyle(selectedColor) : undefined}
+              >
+                {inspectorBody}
+              </PanelFrame>
+            </Panel>
+          ),
+        });
+      }
+    }
+    return items;
+  }
+
+  // Narrow screens: one view at a time, chosen with tabs.
+  function renderNarrow() {
+    return (
+      <Tabs
+        value={narrowTab}
+        onValueChange={setNarrowTab}
+        label="Studio view"
+        size="sm"
+        className="ws-narrow"
+        items={[
+          { value: "timeline", label: "Timeline", icon: "layers" },
+          { value: "mixer", label: "Mixer", icon: "sliders" },
+          { value: "assistant", label: "Assistant", icon: "sparkles" },
+        ]}
+      >
+        <TabPanel value="timeline" className="ws-narrow-view ws-narrow-tracks">
+          {tracksReady && <div className="ws-narrow-zoom">{zoomControls}</div>}
+          <div className="ws-narrow-split">
+            {tracksReady && <div className="ws-narrow-channels">{channelList("studio")}</div>}
+            <div className="ws-narrow-lanes">{timelineBody}</div>
+          </div>
+        </TabPanel>
+        <TabPanel value="mixer" className="ws-narrow-view ws-narrow-mixer">
+          <section className="panel mixer" aria-label="Mixer">
+            {mixer}
+          </section>
+          <section
+            className="panel inspector"
+            aria-label="Effects and analysis"
+            style={selectedColor ? trackStyle(selectedColor) : undefined}
+          >
+            {inspectorBody}
+          </section>
+        </TabPanel>
+        <TabPanel value="assistant" className="ws-narrow-view ws-narrow-assistant">
+          {assistant("full")}
+        </TabPanel>
+      </Tabs>
+    );
+  }
 
   return (
-    <div className="studio" {...dropHandlers}>
+    <div className="studio" data-mode={ws.mode} {...dropHandlers}>
       <title>{`${project.name} | Mixsmith`}</title>
       <StudioToolbar
         projectId={project.id}
@@ -269,10 +878,6 @@ function SessionStudio({
         sessions={project.sessions}
         sessionId={sessionId}
         onSessionChange={onSessionChange}
-        engine={engine}
-        playing={snapshot.playing}
-        duration={snapshot.duration}
-        canPlay={tracks.length > 0}
         importing={importTracks.isPending}
         onImport={runImport}
         exportRender={exportRender}
@@ -280,8 +885,9 @@ function SessionStudio({
         canExport={tracks.length > 0}
         onExport={() => exportMix.mutate({ kind: "export" })}
         onOpenSettings={() => setSettingsOpen(true)}
-        assistantOpen={assistant.open}
-        onToggleAssistant={() => setAssistant((current) => ({ ...current, open: !current.open }))}
+        agentMode={agent}
+        onToggleAgent={toggleAgent}
+        viewMenu={narrow ? undefined : <ViewMenu ws={ws} />}
       />
 
       <div className="notices" aria-live="polite">
@@ -293,7 +899,8 @@ function SessionStudio({
         )}
         {importTracks.error && (
           <p className="notice notice-error" role="alert">
-            Import failed: {errorMessage(importTracks.error)}
+            <Icon name="error" size={16} />
+            <span>Import failed: {errorMessage(importTracks.error)}</span>
             <button type="button" className="notice-close" onClick={() => importTracks.reset()}>
               Dismiss
             </button>
@@ -301,14 +908,16 @@ function SessionStudio({
         )}
         {rejected.length > 0 && (
           <p className="notice notice-error" role="alert">
-            Skipped {rejected.join(", ")}: use WAV, FLAC, MP3, or AIFF.
+            <Icon name="error" size={16} />
+            <span>Skipped {rejected.join(", ")}: use WAV, FLAC, MP3, or AIFF.</span>
             <button type="button" className="notice-close" onClick={() => setRejected([])}>
               Dismiss
             </button>
           </p>
         )}
         {importNotes.length > 0 && (
-          <div className="notice">
+          <div className="notice notice-warning">
+            <Icon name="alert" size={16} />
             <ul>
               {importNotes.map((note) => (
                 <li key={note}>{note}</li>
@@ -321,7 +930,8 @@ function SessionStudio({
         )}
         {trackError && (
           <p className="notice notice-error" role="alert">
-            Could not save the change: {errorMessage(trackError)}
+            <Icon name="error" size={16} />
+            <span>Could not save the change: {errorMessage(trackError)}</span>
             <button
               type="button"
               className="notice-close"
@@ -336,117 +946,33 @@ function SessionStudio({
         )}
       </div>
 
-      <div className="studio-body">
-        <main id="main" className="studio-main" tabIndex={-1}>
-          {tracksQuery.isPending ? (
-            <div className="panel studio-fill">
-              <Loading label="Loading tracks" />
-            </div>
-          ) : tracksQuery.isError ? (
-            <div className="panel studio-fill">
-              <ErrorMessage
-                message={errorMessage(tracksQuery.error)}
-                onRetry={tracksQuery.refetch}
-              />
-            </div>
-          ) : tracks.length === 0 ? (
-            <div className="panel studio-fill dropzone-empty">
-              <EmptyState title="Drop audio files here">
-                <p className="muted">
-                  Stems or a stereo mix: WAV, FLAC, MP3, or AIFF. Files are copied into this
-                  project; your originals are never changed.
-                </p>
-                <label className="btn btn-primary">
-                  Choose files
-                  <input
-                    type="file"
-                    accept={AUDIO_ACCEPT}
-                    multiple
-                    hidden
-                    onChange={(event) => {
-                      const files = Array.from(event.target.files ?? []);
-                      event.target.value = "";
-                      if (files.length > 0) runImport(files);
-                    }}
-                  />
-                </label>
-              </EmptyState>
-            </div>
-          ) : (
-            <>
-              <Timeline
-                projectId={project.id}
-                tracks={tracks}
-                engine={engine}
-                snapshot={snapshot}
-                zoom={zoom}
-                selectedId={selected?.id}
-                onZoom={setZoom}
-                onSelect={setSelectedId}
-                onCommitTrack={updateTrack.commit}
-                onRemoveTrack={(id) => deleteTrack.mutate(id)}
-              />
-              <div className="studio-lower">
-                <Mixer
-                  tracks={tracks}
-                  master={master}
-                  selectedId={selected?.id}
-                  playing={snapshot.playing}
-                  trackLevels={(id) => engine.trackLevels(id)}
-                  masterLevels={() => engine.masterLevels()}
-                  onSelect={setSelectedId}
-                  onPreviewTrack={updateTrack.preview}
-                  onCommitTrack={updateTrack.commit}
-                  onPreviewMaster={(gain_db) => updateMaster.preview({ gain_db })}
-                  onCommitMaster={(gain_db) =>
-                    master && updateMaster.commit({ gain_db, effects: master.effects })
-                  }
-                />
-                <AnalysisPanel
-                  settings={project.settings}
-                  selected={selected}
-                  trackAnalysis={trackAnalysis}
-                  processed={processed}
-                  onProcessedChange={setProcessed}
-                  mixRender={mixRender}
-                  activeMixRender={activeMixRender}
-                  analyzeError={analyzeMix.error}
-                  onAnalyzeMix={() => analyzeMix.mutate({ kind: "preview" })}
-                />
-              </div>
-            </>
-          )}
-        </main>
+      <div className="studio-main ws-workspace">{narrow ? renderNarrow() : renderWorkspace()}</div>
 
-        {assistant.open ? (
-          <AssistantPanel
-            width={assistant.width}
-            provider={project.settings.ai_provider}
-            suggestions={suggestionList}
-            busyId={busySuggestion}
-            error={suggestionError}
-            onResize={(width) => setAssistant((current) => ({ ...current, width }))}
-            onCollapse={() => setAssistant((current) => ({ ...current, open: false }))}
-            onAction={runSuggestion}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
-        ) : (
-          <button
-            type="button"
-            className="assistant-rail"
-            aria-label="Open assistant"
-            onClick={() => setAssistant((current) => ({ ...current, open: true }))}
+      <AnimatePresence>
+        {dragging && (
+          <motion.div
+            className="drop-overlay"
+            aria-hidden="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={transition.micro}
           >
-            Assistant
-          </button>
+            <motion.div
+              className="drop-card"
+              initial={{ scale: 0.94, y: 8 }}
+              animate={{ scale: 1, y: 0 }}
+              transition={spring.snappy}
+            >
+              <span className="dropzone-icon">
+                <Icon name="upload" size={30} active />
+              </span>
+              <p className="type-section">Drop to import into {session?.name}</p>
+              <p className="muted">WAV, FLAC, MP3, or AIFF</p>
+            </motion.div>
+          </motion.div>
         )}
-      </div>
-
-      {dragging && (
-        <div className="drop-overlay" aria-hidden="true">
-          <p>Drop to import into {project.sessions.find((s) => s.id === sessionId)?.name}</p>
-        </div>
-      )}
+      </AnimatePresence>
 
       <SettingsDialog
         project={project}

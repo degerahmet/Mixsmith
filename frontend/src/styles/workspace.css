@@ -1,0 +1,369 @@
+/*
+ * Studio workspace: nested resizable panels (react-resizable-panels), panel chrome,
+ * separators, Agent Only, and the narrow-screen tabs. Native scrolling inside panels.
+ */
+.ws-workspace {
+  --ws-header: 2.5rem;
+
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.ws-group {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The library's inner panel element: fill it, the frame does the styling. */
+.ws-slot {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Animate button and keyboard driven size changes, never while dragging. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) [data-group]:not([data-resizing]) > [data-panel] {
+    transition: flex-grow var(--dur-standard) var(--ease-out);
+  }
+}
+
+/* Separators: an 8px gap between cards with a 1px line, accent on hover, drag, or focus. */
+.ws-separator {
+  position: relative;
+  flex: 0 0 var(--studio-gap);
+  outline: none;
+}
+
+.ws-separator[aria-orientation="vertical"] {
+  cursor: col-resize;
+}
+
+.ws-separator[aria-orientation="horizontal"] {
+  cursor: row-resize;
+}
+
+.ws-separator::after {
+  position: absolute;
+  content: "";
+  background: transparent;
+  border-radius: var(--radius-full);
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+.ws-separator[aria-orientation="vertical"]::after {
+  top: var(--space-3);
+  bottom: var(--space-3);
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.ws-separator[aria-orientation="horizontal"]::after {
+  top: 50%;
+  right: var(--space-3);
+  left: var(--space-3);
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.ws-separator[data-separator="hover"]::after {
+  background: color-mix(in srgb, var(--primary) 60%, transparent);
+}
+
+.ws-separator[data-separator="active"]::after,
+.ws-separator[data-separator="focus"]::after {
+  background: var(--primary);
+}
+
+.ws-separator[aria-orientation="vertical"][data-separator="active"]::after,
+.ws-separator[aria-orientation="vertical"][data-separator="focus"]::after {
+  width: 2px;
+}
+
+.ws-separator[aria-orientation="horizontal"][data-separator="active"]::after,
+.ws-separator[aria-orientation="horizontal"][data-separator="focus"]::after {
+  height: 2px;
+}
+
+.ws-separator[data-separator="focus"] {
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring) 45%, transparent);
+}
+
+/* Panel frame */
+.ws-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+}
+
+.ws-panel-header {
+  display: flex;
+  flex: 0 0 var(--ws-header);
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--ws-header);
+  min-width: 0;
+  padding: 0 var(--space-1) 0 var(--space-4);
+}
+
+.ws-panel-title {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ws-panel-title .icon {
+  flex: 0 0 auto;
+  color: var(--fg-subtle);
+}
+
+.ws-panel-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-panel-actions {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ws-panel-actions .panel-hint {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.ws-panel-chrome {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+}
+
+.ws-panel-chrome .btn-icon.btn-sm {
+  width: 1.75rem;
+  min-height: 1.75rem;
+  color: var(--fg-subtle);
+}
+
+.ws-panel-chrome .btn-icon.btn-sm:hover {
+  color: var(--fg);
+}
+
+.ws-panel-chrome .btn-icon[aria-pressed="true"] {
+  color: var(--primary-ink);
+  background: var(--primary-soft);
+}
+
+.ws-collapse .icon {
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.ws-collapse[data-axis="vertical"][data-collapsed="true"] .icon {
+  transform: rotate(-90deg);
+}
+
+.ws-collapse[data-axis="horizontal"][data-collapsed="true"] .icon,
+[data-panel-id="assistant"] .ws-collapse[data-axis="horizontal"] .icon {
+  transform: rotate(180deg);
+}
+
+.ws-panel-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ws-panel-body > * {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Collapsed: vertical panels keep their header, horizontal panels become a rail. */
+.ws-panel[data-collapsed="true"][data-axis="vertical"] > .ws-panel-body,
+.ws-panel[data-collapsed="true"][data-axis="horizontal"][data-bare="false"] > .ws-panel-header,
+.ws-panel[data-collapsed="true"][data-axis="horizontal"][data-bare="false"] > .ws-panel-body {
+  display: none;
+}
+
+.ws-rail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) 0;
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition:
+    color var(--dur-micro) var(--ease-out),
+    background-color var(--dur-micro) var(--ease-out);
+}
+
+.ws-rail:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+
+.ws-rail-label {
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+}
+
+/* Panel contents */
+.ws-fill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow: auto;
+}
+
+.ws-empty {
+  gap: var(--space-3);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+}
+
+/* Embedded panels lose their own card look: the frame is the card. */
+.ws-assistant .ws-panel-body > *,
+.ws-conversation .ws-panel-body > * {
+  width: 100% !important;
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Agent Only: the conversation fills the workspace beside a narrow icon rail. */
+.ws-panel[data-bare="true"] {
+  background: var(--surface);
+}
+
+.ws-channel-rail[data-collapsed="true"] {
+  display: none;
+}
+
+/* Narrow screens: tabs instead of splits */
+.ws-narrow {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--studio-gap);
+  min-width: 0;
+  min-height: 0;
+}
+
+.ws-narrow > .segmented {
+  align-self: center;
+}
+
+.ws-narrow-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--studio-gap);
+  min-height: 0;
+}
+
+.ws-narrow-view[hidden] {
+  display: none;
+}
+
+.ws-narrow-zoom {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ws-narrow-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+}
+
+.ws-narrow-channels {
+  display: flex;
+  flex: 0 0 9.5rem;
+  flex-direction: column;
+  min-height: 0;
+  box-shadow: 1px 0 0 var(--grid-line);
+}
+
+.ws-narrow-channels > *,
+.ws-narrow-assistant > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.ws-narrow-assistant > * {
+  width: 100% !important;
+}
+
+.ws-narrow-lanes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ws-narrow-mixer {
+  overflow: auto;
+}
+
+.ws-narrow-mixer .mixer {
+  flex: 0 0 20rem;
+}
+
+.ws-narrow-mixer .inspector {
+  flex: 0 0 auto;
+  min-height: 24rem;
+}
+
+/* View menu checkbox items */
+.menu-check {
+  display: inline-grid;
+  width: 1rem;
+  place-items: center;
+}

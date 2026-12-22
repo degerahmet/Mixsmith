@@ -28,6 +28,9 @@ from app.main import app  # noqa: E402
 
 AuthHeaders = dict[str, str]
 
+# Fixtures of the agent orchestration tests (fakes, orchestrator, studio).
+pytest_plugins = ["tests.agent_helpers"]
+
 engine = create_db_engine(settings.database_url)
 TestingSession = sessionmaker(bind=engine, expire_on_commit=False)
 

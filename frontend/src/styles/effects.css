@@ -1,0 +1,314 @@
+/* Effect chain (components/studio/EffectChain.tsx). Colors follow --track from the caller. */
+
+.fx-chain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.fx-chain[data-disabled] {
+  opacity: 0.6;
+}
+
+.fx-chain-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.fx-chain-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+}
+
+.fx-chain-count {
+  display: inline-grid;
+  min-width: 1.5rem;
+  height: 1.25rem;
+  padding: 0 0.375rem;
+  color: var(--track-ink);
+  font-size: var(--text-micro);
+  place-items: center;
+  background: var(--track-soft);
+  border-radius: var(--radius-full);
+}
+
+.fx-menu-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.fx-menu-hint {
+  color: var(--fg-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-regular);
+}
+
+.fx-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fx-list-item {
+  min-width: 0;
+}
+
+.fx-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface-elevated);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  transition:
+    opacity var(--dur-standard) var(--ease-out),
+    box-shadow var(--dur-standard) var(--ease-out);
+}
+
+.fx-card:focus-within {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--track) 35%, transparent),
+    var(--shadow-2);
+}
+
+.fx-card[data-enabled="false"] .fx-curve,
+.fx-card[data-enabled="false"] .fx-knobs,
+.fx-card[data-enabled="false"] .fx-bands,
+.fx-card[data-enabled="false"] .fx-field,
+.fx-card[data-enabled="false"] .fx-card-icon {
+  opacity: 0.45;
+  filter: saturate(0.3);
+}
+
+.fx-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.fx-card-icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: var(--track-ink);
+  place-items: center;
+  background: var(--track-soft);
+  border-radius: var(--radius-sm);
+}
+
+.fx-card-heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fx-card-name {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+}
+
+.fx-card-state {
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fx-card[data-enabled="false"] .fx-card-state {
+  color: var(--warning);
+  font-weight: var(--weight-semibold);
+}
+
+.fx-switch[data-state="checked"] {
+  background: var(--track);
+}
+
+.fx-switch[data-state="checked"] .switch-thumb {
+  background: var(--on-track);
+}
+
+/* Approximate response curves */
+.fx-curve {
+  width: 100%;
+  height: 4rem;
+  overflow: hidden;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-sm);
+}
+
+.fx-curve-grid,
+.fx-curve-zero {
+  stroke: var(--grid-line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.fx-curve-zero {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+}
+
+.fx-curve-line {
+  fill: none;
+  stroke: var(--track);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.fx-curve-fill {
+  fill: var(--track-soft);
+}
+
+.fx-knobs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+}
+
+.fx-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fx-field-label,
+.fx-field-unit {
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+}
+
+.fx-advanced {
+  overflow: hidden;
+}
+
+.fx-advanced-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-3);
+  background: var(--surface-interactive);
+  border-radius: var(--radius-md);
+}
+
+.fx-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.fx-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.fx-more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2rem;
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  color: var(--fg-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.fx-more:hover {
+  color: var(--fg);
+  background: var(--surface-interactive);
+}
+
+.fx-more-chevron {
+  display: inline-flex;
+  transition: transform var(--dur-standard) var(--ease-out);
+}
+
+.fx-more-chevron[data-open="true"],
+.fx-flip {
+  transform: rotate(180deg);
+}
+
+.fx-flip {
+  display: inline-flex;
+}
+
+/* EQ bands */
+.fx-bands {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.fx-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  background: var(--surface-interactive);
+  border-radius: var(--radius-md);
+}
+
+.fx-band[data-enabled="false"] .fx-knobs {
+  opacity: 0.45;
+}
+
+.fx-band-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fx-band-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.75rem;
+  margin-right: auto;
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.fx-band-toggle:hover {
+  background: var(--surface-hover);
+}
+
+.fx-band-toggle[aria-pressed="false"] {
+  color: var(--fg-muted);
+}
+
+.fx-band-toggle .status-dot[data-status="ok"] {
+  background: var(--track);
+}

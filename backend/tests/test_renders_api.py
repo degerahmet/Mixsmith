@@ -235,3 +235,33 @@ def test_unknown_render(client: TestClient, project: dict[str, Any]) -> None:
     response = client.get(f"/api/projects/{project['id']}/renders/nope")
     assert response.status_code == 404
     assert response.json() == {"detail": "Render not found"}
+
+
+def test_renders_owned_by_another_live_process_are_not_interrupted(
+    client: TestClient, project: dict[str, Any]
+) -> None:
+    """The MCP server renders in its own process; the API must not mark those as failed."""
+    import os
+    import subprocess
+    import sys
+
+    from tests.conftest import TestingSession
+
+    done = render(client, project, duration_seconds=0.5)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        with TestingSession() as db:
+            row = db.get(renders.Render, done["id"])
+            assert row is not None
+            row.status, row.worker_pid = "running", child.pid
+            db.commit()
+        url = f"/api/projects/{project['id']}/renders/{done['id']}"
+        assert client.get(url).json()["status"] == "running"
+    finally:
+        child.kill()
+        child.wait()
+    # Once the owner has exited, the render is reported as interrupted.
+    body = client.get(url).json()
+    assert body["status"] == "failed"
+    assert body["error"] == renders.INTERRUPTED
+    assert os.getpid() != child.pid

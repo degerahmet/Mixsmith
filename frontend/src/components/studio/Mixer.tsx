@@ -1,13 +1,70 @@
+import { useRef } from "react";
+
+import { useMasterActivity, useTrackActivity } from "../../audio/activity";
 import type { Level } from "../../audio/engine";
 import { formatDb, formatPan } from "../../audio/format";
-import type { MasterBus, Track, TrackUpdate } from "../../api/types";
-import { Fader } from "./Fader";
+import { usePlaybackState } from "../../audio/playback";
+import type { Effect, MasterBus, Track, TrackUpdate } from "../../api/types";
+import { CATEGORY_LABELS, type TrackColorInfo, trackStyle } from "../../design/trackColors";
+import { Slider } from "../ui/Controls";
+import { Icon } from "../ui/Icon";
+import { Knob } from "../ui/Knob";
+import { Tooltip } from "../ui/Tooltip";
+import { ChannelGlyph } from "./ChannelList";
 import { Meter } from "./Meter";
 
 const formatGain = (db: number) => formatDb(db, "dB");
 
+function enabledCount(effects: Effect[]): number {
+  return effects.filter((effect) => effect.enabled).length;
+}
+
+function EffectsBadge({
+  name,
+  effects,
+  onClick,
+}: {
+  name: string;
+  effects: Effect[];
+  onClick?: () => void;
+}) {
+  const count = enabledCount(effects);
+  const label = count === 0 ? "No effects" : `${count} effect${count === 1 ? "" : "s"} on`;
+  const content = (
+    <>
+      <Icon name="sliders" size={13} />
+      <span className="tech">{count}</span>
+    </>
+  );
+  return (
+    <Tooltip content={onClick ? `${label}. Open effects` : label}>
+      {onClick ? (
+        <button
+          type="button"
+          className="strip-fx"
+          data-active={count > 0 || undefined}
+          aria-label={`${name}: ${label}. Open effects`}
+          onClick={onClick}
+        >
+          {content}
+        </button>
+      ) : (
+        <span
+          className="strip-fx"
+          data-active={count > 0 || undefined}
+          role="img"
+          aria-label={`${name}: ${label}`}
+        >
+          {content}
+        </span>
+      )}
+    </Tooltip>
+  );
+}
+
 interface MixerProps {
   tracks: Track[];
+  colorOf: (track: Track) => TrackColorInfo;
   master: MasterBus | undefined;
   selectedId: number | undefined;
   playing: boolean;
@@ -18,10 +75,204 @@ interface MixerProps {
   onCommitTrack: (id: number, changes: TrackUpdate) => void;
   onPreviewMaster: (gainDb: number) => void;
   onCommitMaster: (gainDb: number) => void;
+  /** Open the effect chain of a track (or the master bus with `"master"`). */
+  onOpenEffects: (target: number | "master") => void;
+  /** Track ids an assistant run is processing right now. */
+  processingIds?: ReadonlySet<number>;
 }
 
+interface StripProps {
+  track: Track;
+  info: TrackColorInfo;
+  selected: boolean;
+  playing: boolean;
+  live: boolean;
+  processing: boolean;
+  trackLevels: (id: number) => Level[];
+  onSelect: (id: number) => void;
+  onPreviewTrack: (id: number, changes: TrackUpdate) => void;
+  onCommitTrack: (id: number, changes: TrackUpdate) => void;
+  onOpenEffects: (target: number | "master") => void;
+}
+
+function ChannelStrip({
+  track,
+  info,
+  selected,
+  playing,
+  live,
+  processing,
+  trackLevels,
+  onSelect,
+  onPreviewTrack,
+  onCommitTrack,
+  onOpenEffects,
+}: StripProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useTrackActivity(ref, track.id, playing && live && !track.mute);
+  const category = CATEGORY_LABELS[info.category];
+  return (
+    <div
+      ref={ref}
+      className="strip"
+      role="group"
+      aria-label={`${track.name} channel strip`}
+      data-selected={selected || undefined}
+      data-muted={track.mute || undefined}
+      data-solo={track.solo || undefined}
+      data-processing={processing || undefined}
+      style={trackStyle(info.color)}
+    >
+      <span className="strip-ring" aria-hidden="true" />
+      <button
+        type="button"
+        className="strip-name"
+        title={`${track.name} (${category})`}
+        aria-label={`${track.name} (${category})${selected ? ", selected" : ""}`}
+        aria-pressed={selected}
+        onClick={() => onSelect(track.id)}
+      >
+        <span className="strip-glyph">
+          <ChannelGlyph info={info} size={14} />
+        </span>
+        <span className="strip-name-text">{track.name}</span>
+      </button>
+      <div className="strip-pan">
+        <Knob
+          label="Pan"
+          ariaLabel={`${track.name} pan`}
+          hideLabel
+          value={track.pan}
+          min={-1}
+          max={1}
+          step={0.01}
+          origin={0}
+          defaultValue={0}
+          size={34}
+          format={formatPan}
+          onPreview={(pan) => onPreviewTrack(track.id, { pan })}
+          onCommit={(pan) => onCommitTrack(track.id, { pan })}
+        />
+      </div>
+      <div className="strip-body">
+        <Slider
+          className="strip-fader"
+          label={`${track.name} gain`}
+          orientation="vertical"
+          value={track.gain_db}
+          min={-60}
+          max={12}
+          step={0.1}
+          defaultValue={0}
+          origin={0}
+          format={formatGain}
+          onPreview={(gain_db) => onPreviewTrack(track.id, { gain_db })}
+          onCommit={(gain_db) => onCommitTrack(track.id, { gain_db })}
+        />
+        <Meter
+          read={() => trackLevels(track.id)}
+          active={playing && live}
+          label={track.name}
+          clipLatch
+        />
+      </div>
+      <div className="strip-toggles">
+        <button
+          type="button"
+          className="toggle toggle-mute"
+          aria-pressed={track.mute}
+          aria-label={`Mute ${track.name}`}
+          title={track.mute ? "Unmute" : "Mute"}
+          onClick={() => onCommitTrack(track.id, { mute: !track.mute })}
+        >
+          M
+        </button>
+        <button
+          type="button"
+          className="toggle toggle-solo"
+          aria-pressed={track.solo}
+          aria-label={`Solo ${track.name}`}
+          title={track.solo ? "Unsolo" : "Solo"}
+          onClick={() => onCommitTrack(track.id, { solo: !track.solo })}
+        >
+          S
+        </button>
+        <EffectsBadge
+          name={track.name}
+          effects={track.effects}
+          onClick={() => onOpenEffects(track.id)}
+        />
+      </div>
+      {processing && (
+        <span className="strip-processing" role="status">
+          <Icon name="refresh" size={11} active animation="spin" />
+          Processing
+        </span>
+      )}
+    </div>
+  );
+}
+
+function MasterStrip({
+  master,
+  playing,
+  masterLevels,
+  onPreviewMaster,
+  onCommitMaster,
+  onOpenEffects,
+}: Pick<
+  MixerProps,
+  "master" | "playing" | "masterLevels" | "onPreviewMaster" | "onCommitMaster" | "onOpenEffects"
+>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useMasterActivity(ref, playing);
+  return (
+    <div ref={ref} className="strip strip-master" role="group" aria-label="Master strip">
+      <span className="strip-ring" aria-hidden="true" />
+      <span className="strip-name strip-name-static">
+        <Icon name="headphones" size={14} />
+        <span className="strip-name-text">Master</span>
+      </span>
+      <div className="strip-pan strip-pan-empty" aria-hidden="true" />
+      <div className="strip-body">
+        <Slider
+          className="strip-fader"
+          label="Master volume"
+          orientation="vertical"
+          value={master?.gain_db ?? 0}
+          min={-60}
+          max={12}
+          step={0.1}
+          defaultValue={0}
+          origin={0}
+          format={formatGain}
+          disabled={!master}
+          onPreview={onPreviewMaster}
+          onCommit={onCommitMaster}
+        />
+        <Meter read={masterLevels} active={playing} label="Master" showPeak clipLatch />
+      </div>
+      <div className="strip-toggles">
+        <EffectsBadge
+          name="Master"
+          effects={master?.effects ?? []}
+          onClick={() => onOpenEffects("master")}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Channel strips: color and icon (or emoji), name, pan knob, gain fader with its exact dB
+ * value, a real level meter with a latched clip indicator, mute and solo, and the number of
+ * active effects. Meters and activity read Web Audio analysers and write to the DOM
+ * directly; they only run while playing. Strips scroll horizontally and the fader follows
+ * the panel height, so the mixer stays usable at any size.
+ */
 export function Mixer({
   tracks,
+  colorOf,
   master,
   selectedId,
   playing,
@@ -32,110 +283,46 @@ export function Mixer({
   onCommitTrack,
   onPreviewMaster,
   onCommitMaster,
+  onOpenEffects,
+  processingIds,
 }: MixerProps) {
+  const { version } = usePlaybackState();
+  const live = version.kind === "mix";
   return (
-    <section className="panel mixer" aria-labelledby="mixer-heading">
-      <header className="panel-header">
-        <h2 id="mixer-heading" className="panel-title">
-          Mixer
-        </h2>
-        <span className="panel-hint">Live playback applies gain, pan, mute, and solo</span>
-      </header>
-      <div className="mixer-strips">
+    <div className="mixer-wrap">
+      {!live && (
+        <p className="mixer-render-note" role="note">
+          <Icon name="disc" size={13} animation="none" />
+          Playing a rendered version: only the master meter is live. Per-track activity is available
+          for the live mix only.
+        </p>
+      )}
+      <div className="mixer-strips" data-lenis-prevent data-live={live}>
         {tracks.map((track) => (
-          <div
+          <ChannelStrip
             key={track.id}
-            className="strip"
-            data-selected={track.id === selectedId}
-            data-muted={track.mute}
-          >
-            <button
-              type="button"
-              className="strip-name"
-              title={track.name}
-              aria-pressed={track.id === selectedId}
-              onClick={() => onSelect(track.id)}
-            >
-              {track.name}
-            </button>
-            <Fader
-              label={`${track.name} pan`}
-              value={track.pan}
-              min={-1}
-              max={1}
-              step={0.01}
-              defaultValue={0}
-              format={formatPan}
-              onPreview={(pan) => onPreviewTrack(track.id, { pan })}
-              onCommit={(pan) => onCommitTrack(track.id, { pan })}
-            />
-            <div className="strip-body">
-              <Fader
-                label={`${track.name} gain`}
-                orientation="vertical"
-                value={track.gain_db}
-                min={-60}
-                max={12}
-                step={0.1}
-                defaultValue={0}
-                format={formatGain}
-                onPreview={(gain_db) => onPreviewTrack(track.id, { gain_db })}
-                onCommit={(gain_db) => onCommitTrack(track.id, { gain_db })}
-              />
-              <Meter read={() => trackLevels(track.id)} active={playing} label={track.name} />
-            </div>
-            <div className="strip-toggles">
-              <button
-                type="button"
-                className="toggle toggle-mute"
-                aria-pressed={track.mute}
-                aria-label={`Mute ${track.name}`}
-                onClick={() => onCommitTrack(track.id, { mute: !track.mute })}
-              >
-                M
-              </button>
-              <button
-                type="button"
-                className="toggle toggle-solo"
-                aria-pressed={track.solo}
-                aria-label={`Solo ${track.name}`}
-                onClick={() => onCommitTrack(track.id, { solo: !track.solo })}
-              >
-                S
-              </button>
-            </div>
-          </div>
+            track={track}
+            info={colorOf(track)}
+            selected={track.id === selectedId}
+            playing={playing}
+            live={live}
+            processing={processingIds?.has(track.id) ?? false}
+            trackLevels={trackLevels}
+            onSelect={onSelect}
+            onPreviewTrack={onPreviewTrack}
+            onCommitTrack={onCommitTrack}
+            onOpenEffects={onOpenEffects}
+          />
         ))}
-        <div className="strip strip-master">
-          <span className="strip-name strip-name-static">Master</span>
-          <div className="strip-spacer" aria-hidden="true" />
-          <div className="strip-body">
-            <Fader
-              label="Master volume"
-              orientation="vertical"
-              value={master?.gain_db ?? 0}
-              min={-60}
-              max={12}
-              step={0.1}
-              defaultValue={0}
-              format={formatGain}
-              disabled={!master}
-              onPreview={onPreviewMaster}
-              onCommit={onCommitMaster}
-            />
-            <Meter read={masterLevels} active={playing} label="Master" showPeak />
-          </div>
-          <span className="strip-note">
-            {master && master.effects.length > 0
-              ? plural(master.effects.filter((e) => e.enabled).length, "effect")
-              : "No effects"}
-          </span>
-        </div>
+        <MasterStrip
+          master={master}
+          playing={playing}
+          masterLevels={masterLevels}
+          onPreviewMaster={onPreviewMaster}
+          onCommitMaster={onCommitMaster}
+          onOpenEffects={onOpenEffects}
+        />
       </div>
-    </section>
+    </div>
   );
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }

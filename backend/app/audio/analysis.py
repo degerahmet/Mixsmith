@@ -9,7 +9,7 @@ Level conventions: RMS and band levels are AES17-style dBFS, so a full-scale sin
 
 import math
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -585,4 +585,105 @@ def masking(
         bands_per_octave=bands_per_octave,
         level_tolerance_db=level_tolerance_db,
         pairs=pairs,
+    )
+
+
+# Comparison
+
+
+class MetricDelta(BaseModel):
+    a: float | None
+    b: float | None
+    # b minus a; None when either side could not be measured.
+    delta: float | None
+
+
+class BandDifference(BaseModel):
+    center_hz: float
+    # Band level relative to each version's overall RMS, so the comparison is
+    # loudness-matched: b minus a, in dB. Positive means b has more of this band.
+    delta_db: float
+
+
+class ComparisonReport(BaseModel):
+    metrics: dict[str, MetricDelta]
+    # b minus a share of energy per broad range (sub, low, low_mid, mid, high_mid, high).
+    energy_distribution_delta: dict[str, float]
+    band_differences: list[BandDifference]
+    # Plain-language summary of the largest differences.
+    notes: list[str]
+
+
+_COMPARED_METRICS: dict[str, Callable[[AnalysisReport], float | None]] = {
+    "integrated_lufs": lambda r: r.loudness.integrated_lufs,
+    "loudness_range_lu": lambda r: r.loudness.loudness_range_lu,
+    "max_short_term_lufs": lambda r: r.loudness.max_short_term_lufs,
+    "true_peak_dbtp": lambda r: r.levels.true_peak_dbtp,
+    "rms_dbfs": lambda r: r.levels.rms_dbfs,
+    "crest_factor_db": lambda r: r.levels.crest_factor_db,
+    "plr_db": lambda r: r.levels.plr_db,
+    "psr_db": lambda r: r.levels.psr_db,
+    "spectral_centroid_hz": lambda r: r.spectrum.centroid_hz,
+    "spectral_tilt_db_per_octave": lambda r: r.spectrum.tilt_db_per_octave,
+    "stereo_correlation": lambda r: r.stereo.correlation,
+    "side_to_mid_db": lambda r: r.stereo.side_to_mid_db,
+    "duration_seconds": lambda r: r.duration_seconds,
+}
+
+# Band differences smaller than this are not worth a note.
+_NOTABLE_BAND_DB = 3.0
+
+
+def compare(a: AnalysisReport, b: AnalysisReport) -> ComparisonReport:
+    """How version ``b`` differs from version ``a``, from two analysis reports."""
+    metrics: dict[str, MetricDelta] = {}
+    for name, read in _COMPARED_METRICS.items():
+        va, vb = read(a), read(b)
+        delta = None if va is None or vb is None else round(float(vb) - float(va), 3)
+        metrics[name] = MetricDelta(a=va, b=vb, delta=delta)
+
+    energy = {
+        key: round(b.spectrum.energy_distribution.get(key, 0.0) - share, 4)
+        for key, share in a.spectrum.energy_distribution.items()
+    }
+    bands_b = {round(band.center_hz, 1): band for band in b.spectrum.bands}
+    differences = []
+    for band in a.spectrum.bands:
+        other = bands_b.get(round(band.center_hz, 1))
+        if other is None or band.level_db <= MIN_DB or other.level_db <= MIN_DB:
+            continue
+        relative_a = band.level_db - a.levels.rms_dbfs
+        relative_b = other.level_db - b.levels.rms_dbfs
+        differences.append(
+            BandDifference(center_hz=band.center_hz, delta_db=round(relative_b - relative_a, 2))
+        )
+
+    notes = []
+    loud = metrics["integrated_lufs"].delta
+    if loud is not None and abs(loud) >= 0.5:
+        notes.append(f"B is {abs(loud):.1f} LU {'louder' if loud > 0 else 'quieter'} than A.")
+    peak = metrics["true_peak_dbtp"].delta
+    if peak is not None and abs(peak) >= 0.5:
+        notes.append(f"B's true peak is {abs(peak):.1f} dB {'higher' if peak > 0 else 'lower'}.")
+    crest = metrics["crest_factor_db"].delta
+    if crest is not None and abs(crest) >= 1.0:
+        notes.append(
+            f"B is {'more dynamic' if crest > 0 else 'more compressed'} "
+            f"(crest factor {crest:+.1f} dB)."
+        )
+    for difference in sorted(differences, key=lambda d: -abs(d.delta_db))[:3]:
+        if abs(difference.delta_db) >= _NOTABLE_BAND_DB:
+            notes.append(
+                f"Loudness-matched, B has {abs(difference.delta_db):.1f} dB "
+                f"{'more' if difference.delta_db > 0 else 'less'} around "
+                f"{difference.center_hz:.0f} Hz."
+            )
+    width = metrics["side_to_mid_db"].delta
+    if width is not None and abs(width) >= 3.0:
+        notes.append(f"B is {'wider' if width > 0 else 'narrower'} ({width:+.1f} dB side/mid).")
+    return ComparisonReport(
+        metrics=metrics,
+        energy_distribution_delta=energy,
+        band_differences=differences,
+        notes=notes,
     )

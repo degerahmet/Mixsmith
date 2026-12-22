@@ -1,0 +1,61 @@
+---
+name: vocal-processing
+description: Improve vocal clarity, harshness, sibilance, level, and space on vocal tracks. Use when the user talks about vocals, voice, singer, or sibilance.
+allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain apply_eq apply_compression apply_highpass apply_reverb apply_saturation update_effect remove_effect render_preview
+metadata:
+  title: Vocal processing
+  version: "1"
+---
+
+# Vocal processing
+
+## Purpose
+
+Make the vocal clear and controlled while keeping its character.
+
+## When to use
+
+Any request that names vocals, voice, rap, singer, breath, sibilance, or harshness of a vocal.
+
+## Project context
+
+Which tracks are vocals, their chains, their spectrum, and which tracks mask them.
+
+## Workflow
+
+1. Confirm which track is the vocal.
+2. Measure it and check masking against the other tracks.
+3. Low cut around 70 to 100 Hz if there is rumble.
+4. Mud: cut 200 to 400 Hz. Harshness: narrow cut between 2.5 and 5 kHz. Air: gentle shelf above 10 kHz.
+5. Control level with moderate compression, then adjust the fader.
+
+## Principles
+
+- Clarity often comes from cutting, not boosting.
+- Clarity and harshness overlap around 2 to 5 kHz: boost and cut there with care.
+- There is no de-esser tool: use a narrow EQ cut between 5 and 9 kHz and say it is not dynamic.
+
+## Parameter safety
+
+- EQ: 1 to 4 dB per band; q 2 to 4 for harshness cuts.
+- Compression: ratio 2 to 4, attack 5 to 20 ms, release 60 to 150 ms.
+- Reverb wet level: 0.08 to 0.2.
+
+## Common mistakes
+
+- Boosting 3 kHz to add clarity to a harsh vocal.
+- Compressing hard before removing rumble.
+- Treating doubles exactly like the lead.
+
+## Quality checks
+
+- The vocal's true peak and loudness moved only as intended.
+- Masking against the main competitor did not get worse.
+
+## Expected output
+
+What changed on which vocal track, with values, and what to listen for.
+
+## Completion criteria
+
+The vocal change is applied and stated, or one clear question is asked.

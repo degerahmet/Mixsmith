@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "mixsmith": {
+      "command": "/ABSOLUTE/PATH/backend/.venv/bin/mixsmith-mcp",
+      "args": ["--project", "PROJECT_ID"],
+      "env": {
+        "DATA_DIR": "/ABSOLUTE/PATH/backend/data"
+      }
+    }
+  }
+}

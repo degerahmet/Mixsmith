@@ -1,0 +1,17 @@
+# Mixsmith MCP server for Codex CLI. Copy into ~/.codex/config.toml
+# (or run: codex mcp add mixsmith -- /ABSOLUTE/PATH/backend/.venv/bin/mixsmith-mcp --project PROJECT_ID).
+#
+# Replace /ABSOLUTE/PATH with your checkout and PROJECT_ID with an id from the studio
+# (Settings or the project URL /studio/<id>). Repeat --project for more projects, or use
+# --all-projects to allow every local project.
+
+[mcp_servers.mixsmith]
+command = "/ABSOLUTE/PATH/backend/.venv/bin/mixsmith-mcp"
+args = ["--project", "PROJECT_ID"]
+# Renders and full-mix analysis can take a while on long songs.
+startup_timeout_sec = 30
+tool_timeout_sec = 600
+
+[mcp_servers.mixsmith.env]
+# Where the studio keeps its database and projects. Must match the backend's DATA_DIR.
+DATA_DIR = "/ABSOLUTE/PATH/backend/data"

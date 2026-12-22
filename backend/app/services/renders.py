@@ -5,7 +5,9 @@ render row and queues the job. The worker renders from that snapshot, not the li
 session, so edits made while it runs do not change the result.
 """
 
+import contextlib
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, cast
@@ -14,12 +16,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.audio import analysis, io, mixer
 from app.audio.effects import parse_chain
+from app.audio.types import AudioBuffer
 from app.db.session import SessionLocal
 from app.db.types import utcnow
 from app.models import AudioSession, Project, Render
 from app.schemas.audio import RenderCreate
 from app.schemas.project import ProjectSettings
-from app.services import jobs, tracks, workspace
+from app.services import jobs, sessions, tracks, workspace
 
 logger = logging.getLogger(__name__)
 
@@ -65,9 +68,20 @@ def snapshot(project: Project, session: AudioSession) -> dict[str, Any]:
 
 
 def create_render(
-    db: Session, project: Project, session: AudioSession, options: RenderCreate
+    db: Session,
+    project: Project,
+    session: AudioSession,
+    options: RenderCreate,
+    *,
+    expected_revision: int | None = None,
 ) -> Render:
-    """Save a queued render and hand it to the worker pool."""
+    """Save a queued render and hand it to the worker pool.
+
+    With ``expected_revision``, refuse to render if the session changed since the caller
+    read it, so the file matches the settings the caller looked at.
+    """
+    sessions.check_revision(db, session, expected_revision)
+    db.refresh(session)
     project_settings = ProjectSettings.model_validate(project.settings or {})
     render = Render(
         session_id=session.id,
@@ -80,6 +94,8 @@ def create_render(
         start_seconds=options.start_seconds,
         duration_seconds=options.duration_seconds,
         tail_seconds=options.tail_seconds,
+        worker_pid=os.getpid(),
+        session_revision=session.revision,
         mix=snapshot(project, session),
     )
     db.add(render)
@@ -89,11 +105,31 @@ def create_render(
     return render
 
 
+def _owner_gone(render: Render) -> bool:
+    """True if the process that owns the render can no longer be running it.
+
+    The API and the MCP server are separate processes sharing one database, so a render
+    queued by one is not in the other's job table. Only this process's own renders are
+    judged by the job table; another process's render is interrupted once that process
+    has exited.
+    """
+    pid = render.worker_pid
+    if pid is None or pid == os.getpid():
+        return not jobs.is_active(render.id)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
 def refresh_status(db: Session, render: Render) -> Render:
     """Mark renders that were queued or running in a server process that has since exited."""
-    if render.status in ("queued", "running") and not jobs.is_active(render.id):
+    if render.status in ("queued", "running") and _owner_gone(render):
         db.refresh(render)
-        if render.status in ("queued", "running") and not jobs.is_active(render.id):
+        if render.status in ("queued", "running") and _owner_gone(render):
             render.status = "failed"
             render.error = INTERRUPTED
             render.finished_at = utcnow()
@@ -107,6 +143,33 @@ def _file_name(render: Render) -> str:
     return (
         f"{(name or 'mix')[:60]}-{render.kind}-{stamp}-{render.id[:8]}{EXTENSIONS[render.format]}"
     )
+
+
+def wait_for(db: Session, render: Render, timeout: float) -> Render:
+    """Wait up to ``timeout`` seconds for a render of this process to finish, then reload it."""
+    if timeout > 0:
+        with contextlib.suppress(TimeoutError):
+            jobs.wait(render.id, timeout=timeout)
+    db.refresh(render)
+    return refresh_status(db, render)
+
+
+def mix_down(
+    project: Project,
+    session: AudioSession,
+    *,
+    start_seconds: float = 0.0,
+    duration_seconds: float | None = None,
+) -> tuple[AudioBuffer, int]:
+    """Render the live session in memory (stereo, session rate) without writing a file."""
+    mix_tracks, master = build_mix(project, snapshot(project, session))
+    options = mixer.RenderOptions(
+        sample_rate=session.sample_rate,
+        channels=2,
+        start_seconds=start_seconds,
+        duration_seconds=duration_seconds,
+    )
+    return mixer.render(mix_tracks, master, options), session.sample_rate
 
 
 def build_mix(

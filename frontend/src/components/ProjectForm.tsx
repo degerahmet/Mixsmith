@@ -1,6 +1,7 @@
 import type { ProjectInput } from "../api/types";
 import { type Errors, useForm } from "../hooks/useForm";
 import { InputField, TextAreaField } from "./FormField";
+import { Button } from "./ui/Button";
 
 const NAME_MAX = 200;
 const DESCRIPTION_MAX = 2000;
@@ -64,15 +65,15 @@ export function ProjectForm({
           {serverError}
         </p>
       )}
-      <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-          {isSubmitting ? "Saving..." : submitLabel}
-        </button>
+      <div className="row form-actions">
         {onCancel && (
-          <button type="button" className="btn" onClick={onCancel}>
+          <Button variant="ghost" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         )}
+        <Button type="submit" variant="primary" loading={isSubmitting}>
+          {isSubmitting ? "Saving..." : submitLabel}
+        </Button>
       </div>
     </form>
   );

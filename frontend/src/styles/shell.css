@@ -1,0 +1,495 @@
+/*
+ * App shell shared by every route: sidebar + page (or studio) above a persistent player.
+ * --dock-h is the player's measured height (set by Layout), so nothing hides under it.
+ */
+
+.shell {
+  --dock-h: 5rem;
+
+  min-height: 100dvh;
+}
+
+.shell-body {
+  display: flex;
+  align-items: flex-start;
+  min-height: calc(100dvh - var(--dock-h));
+  padding-bottom: var(--dock-h);
+}
+
+.shell-column {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Studio routes: fill the window above the player, no page scroll. */
+.shell[data-studio] {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.shell[data-studio] .shell-body {
+  align-items: stretch;
+  height: calc(100dvh - var(--dock-h));
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.shell[data-studio] .shell-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.shell-studio {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell-studio:focus {
+  outline: none;
+}
+
+/* The studio and mastering views size themselves to this area, not the whole window. */
+.shell-studio > .mastering {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.shell-studio > .studio {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+/* Toasts sit above the player. */
+.toasts {
+  bottom: calc(var(--dock-h) + var(--space-3));
+}
+
+/* Player dock */
+.shell-dock {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+}
+
+.global-transport {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(18rem, 2fr) minmax(12rem, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 4.75rem;
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface);
+  box-shadow: 0 -1px 0 var(--border-soft);
+}
+
+.global-transport:has(.gt-sidebar-toggle) {
+  grid-template-columns: auto minmax(11rem, 1fr) minmax(18rem, 2fr) minmax(12rem, 1fr);
+}
+
+:root[data-theme="light"] .global-transport {
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.gt-now {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.gt-art {
+  flex: 0 0 auto;
+  border-radius: var(--radius-xs);
+}
+
+.gt-art .artwork-thumb {
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radius-xs);
+  transition: transform var(--dur-standard) var(--ease-spring);
+}
+
+.gt-art:hover .artwork-thumb {
+  transform: scale(1.05);
+}
+
+.global-transport[data-playing] .gt-art .artwork-thumb {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+.gt-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gt-title {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  border-radius: var(--radius-xs);
+}
+
+.gt-title:hover {
+  text-decoration: underline;
+}
+
+.gt-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.gt-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 var(--space-2);
+  color: var(--primary-ink);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-semibold);
+  background: var(--primary-soft);
+  border-radius: var(--radius-full);
+}
+
+.gt-version[data-kind="render"] {
+  color: var(--fg);
+  background: var(--secondary-soft);
+}
+
+.gt-empty {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: var(--text-label);
+}
+
+.gt-empty-hint {
+  color: var(--fg-subtle);
+  font-size: var(--text-caption);
+}
+
+.gt-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.gt-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.gt-play {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--bg);
+  place-items: center;
+  background: var(--fg);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition:
+    transform var(--dur-micro) var(--ease-spring),
+    opacity var(--dur-micro) var(--ease-out);
+}
+
+.gt-play:hover:not(:disabled) {
+  transform: scale(1.07);
+}
+
+.gt-play:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.gt-play:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.gt-versions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.gt-versions-placeholder {
+  width: 2rem;
+}
+
+.gt-ab {
+  display: inline-flex;
+  padding: 2px;
+  font: inherit;
+  font-size: var(--text-micro);
+  font-weight: var(--weight-bold);
+  background: var(--surface-sunken);
+  border: 0;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.gt-ab span[data-on],
+.gt-ab span:not(.visually-hidden) {
+  display: grid;
+  width: 1.4rem;
+  height: 1.3rem;
+  color: var(--fg-subtle);
+  place-items: center;
+  border-radius: var(--radius-full);
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.gt-ab span[data-on] {
+  color: var(--primary-fg);
+  background: var(--primary);
+}
+
+.gt-ab:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.gt-timeline {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 40rem;
+}
+
+.gt-time {
+  color: var(--fg-muted);
+  font-size: var(--text-micro);
+  text-align: right;
+}
+
+.gt-time:last-child {
+  text-align: left;
+}
+
+.gt-seek {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 1rem;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: var(--radius-full);
+}
+
+.gt-seek[aria-disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.gt-seek-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  background: var(--surface-interactive);
+  border-radius: var(--radius-full);
+}
+
+.gt-seek-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: var(--fg-muted);
+  border-radius: inherit;
+}
+
+.gt-seek:hover .gt-seek-fill,
+.gt-seek:focus-visible .gt-seek-fill {
+  background: var(--primary);
+}
+
+.gt-seek-thumb {
+  position: absolute;
+  left: 0;
+  width: 0.75rem;
+  height: 0.75rem;
+  background: var(--fg);
+  border-radius: 50%;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity var(--dur-micro) var(--ease-out);
+}
+
+.gt-seek:hover .gt-seek-thumb,
+.gt-seek:focus-visible .gt-seek-thumb {
+  opacity: 1;
+}
+
+.gt-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.gt-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 9rem;
+}
+
+.gt-volume .slider-root,
+.gt-volume > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Real master level history: each bar is one step of RMS, newest on the right. */
+.level-history {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 1.75rem;
+}
+
+.level-history span {
+  --bar: 0;
+
+  width: 3px;
+  height: 100%;
+  background: var(--primary);
+  border-radius: 2px;
+  opacity: 0.35;
+  transform: scaleY(calc(0.08 + var(--bar) * 0.92));
+}
+
+.level-history[data-playing] span {
+  opacity: 0.9;
+}
+
+/* Mobile: tab bar under the player; the sidebar is hidden. */
+.mobile-bar,
+.mobile-nav {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .level-history {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .sidebar,
+  .gt-sidebar-toggle {
+    display: none;
+  }
+
+  .shell-body {
+    display: block;
+  }
+
+  .mobile-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px);
+  }
+
+  .page {
+    padding-top: var(--space-6);
+  }
+
+  .global-transport,
+  .global-transport:has(.gt-sidebar-toggle) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .gt-center {
+    display: contents;
+  }
+
+  .gt-buttons {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .gt-timeline {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+
+  .gt-right,
+  .gt-versions,
+  .gt-loop,
+  .gt-versions-placeholder,
+  .gt-empty-hint {
+    display: none;
+  }
+
+  .gt-art .artwork-thumb {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
+    background: var(--surface);
+    box-shadow: 0 -1px 0 var(--border-soft);
+  }
+
+  .mobile-nav-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: var(--space-2) 0;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: var(--text-micro);
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .mobile-nav-link.active {
+    color: var(--primary-ink);
+  }
+}
