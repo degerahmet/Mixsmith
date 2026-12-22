@@ -16,6 +16,7 @@ type SettingsValues = {
   export_format: string;
   ai_provider: string;
   ollama_model: string;
+  genre: string;
 };
 
 const SAMPLE_RATES = [44100, 48000, 88200, 96000].map((rate) => ({
@@ -45,6 +46,7 @@ function toValues(settings: ProjectSettings): SettingsValues {
     export_format: settings.export_format,
     ai_provider: settings.ai_provider,
     ollama_model: settings.ollama_model ?? "",
+    genre: settings.genre ?? "",
   };
 }
 
@@ -62,6 +64,7 @@ function validate(values: SettingsValues): Errors<SettingsValues> {
     errors.true_peak_ceiling_db = "Use a value from -6 to 0 dBTP.";
   }
   if (values.ollama_model.length > 200) errors.ollama_model = "Keep it under 200 characters.";
+  if (values.genre.length > 50) errors.genre = "Keep it under 50 characters.";
   return errors;
 }
 
@@ -87,6 +90,7 @@ export function ProjectSettingsForm({
         export_format: values.export_format as ExportFormat,
         ai_provider: values.ai_provider as AIProvider,
         ollama_model: values.ollama_model.trim() || null,
+        genre: values.genre.trim() || null,
       });
       setSaved(true);
     } catch {
@@ -116,6 +120,12 @@ export function ProjectSettingsForm({
           label="Export format"
           options={EXPORT_FORMATS}
           {...form.field("export_format")}
+        />
+        <InputField
+          label="Genre"
+          placeholder="Not set"
+          hint="Uses the preferences you saved for this genre."
+          {...form.field("genre")}
         />
         <SelectField label="AI assistant" options={AI_PROVIDERS} {...form.field("ai_provider")} />
         {form.values.ai_provider === "ollama" && (

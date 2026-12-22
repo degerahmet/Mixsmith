@@ -9,6 +9,7 @@ import {
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { useAssistantContext } from "./context";
+import { FeedbackControls } from "./FeedbackControls";
 import { renderLabel } from "./format";
 
 function renderDuration(render: Render): number {
@@ -42,6 +43,7 @@ export function RenderCard({ render }: { render: Render }) {
         renderId: render.id,
         label,
         duration: renderDuration(render),
+        offset: render.start_seconds,
       });
     }
   }
@@ -107,8 +109,7 @@ export function RenderCard({ render }: { render: Render }) {
           </div>
           {excerpt && (
             <p className="type-caption muted">
-              Excerpt from {formatTime(render.start_seconds, false)}: the playhead is not aligned
-              with the live mix.
+              Excerpt from {formatTime(render.start_seconds, false)}, in sync with the live mix.
             </p>
           )}
         </>
@@ -116,6 +117,9 @@ export function RenderCard({ render }: { render: Render }) {
         render.status === "done" && (
           <p className="type-caption muted">Open this session in the studio to listen.</p>
         )
+      )}
+      {render.status === "done" && (
+        <FeedbackControls projectId={projectId} target="render" targetId={render.id} />
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { errorMessage } from "../api/client";
 import { AssistantSettings } from "../components/AssistantSettings";
 import { CopyButton } from "../components/CopyButton";
+import { SoundProfileSettings } from "../components/SoundProfileSettings";
 import { ErrorMessage, Loading } from "../components/Status";
 import { Switch } from "../components/ui/Controls";
 import { Icon } from "../components/ui/Icon";
@@ -114,6 +115,10 @@ export function SettingsPage() {
 
         <Reveal>
           <AssistantSettings />
+        </Reveal>
+
+        <Reveal>
+          <SoundProfileSettings />
         </Reveal>
 
         <Reveal>

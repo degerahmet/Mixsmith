@@ -173,6 +173,10 @@
   background: var(--secondary-soft);
 }
 
+.gt-version-error {
+  color: var(--error);
+}
+
 .gt-empty {
   display: inline-flex;
   align-items: center;

@@ -37,7 +37,12 @@ import {
 import { useProject } from "../../hooks/useProjects";
 import { useRenders } from "../../hooks/useStudio";
 import { Composer, type ComposerReference } from "../assistant/Composer";
-import { AssistantContext, type AssistantContextValue, defaultColorOf } from "../assistant/context";
+import {
+  AssistantContext,
+  type AssistantContextValue,
+  defaultColorOf,
+  useAssistantContext,
+} from "../assistant/context";
 import { FeedbackControls } from "../assistant/FeedbackControls";
 import {
   candidateRenderIds,
@@ -182,6 +187,7 @@ function AssistantMessage({
   message: ConversationMessage;
   conversationId: string;
 }) {
+  const { projectId } = useAssistantContext();
   return (
     <li className="ai-msg" data-role="assistant">
       <span className="visually-hidden">Assistant:</span>
@@ -202,7 +208,12 @@ function AssistantMessage({
       )}
       {message.status === "cancelled" && <p className="ai-notice">Stopped.</p>}
       {message.status === "completed" && message.content && (
-        <FeedbackControls conversationId={conversationId} messageId={message.id} />
+        <FeedbackControls
+          projectId={projectId}
+          target="message"
+          targetId={message.id}
+          conversationId={conversationId}
+        />
       )}
     </li>
   );

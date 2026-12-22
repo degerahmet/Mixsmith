@@ -14,6 +14,8 @@ export interface ProjectSettings {
   export_format: ExportFormat;
   ai_provider: AIProvider;
   ollama_model: string | null;
+  /** Picks the genre preferences of the Personal Sound Profile. */
+  genre: string | null;
 }
 
 export interface AudioSession {
@@ -886,4 +888,171 @@ export interface AgentStatus {
   providers: AgentProviderRoleStatus[];
   resources: Record<string, unknown>;
   queue: Record<string, unknown>;
+}
+
+// Version history (backend/app/schemas/revision.py)
+
+export type RevisionDecision = "accepted" | "rejected";
+
+export interface RevisionMetrics {
+  render_id: string;
+  integrated_lufs: number | null;
+  loudness_range_lu: number | null;
+  true_peak_dbtp: number | null;
+  sample_peak_dbfs: number | null;
+  crest_factor_db: number | null;
+  plr_db: number | null;
+  clipped_samples: number | null;
+  stereo_correlation: number | null;
+  duration_seconds: number | null;
+}
+
+export interface RevisionPreview {
+  /** "missing": it was rendered, but the file is gone and can be rendered again. */
+  state: "none" | "rendering" | "ready" | "missing" | "failed";
+  render_id: string | null;
+  duration_seconds: number | null;
+  error: string | null;
+}
+
+export interface Revision {
+  id: string;
+  session_id: number;
+  number: number;
+  parent_id: string | null;
+  parent_number: number | null;
+  kind: "baseline" | "import" | "edit" | "restore";
+  author: "user" | "agent";
+  label: string | null;
+  summary: string;
+  changes: string[];
+  explanation: string | null;
+  metrics: RevisionMetrics | null;
+  decision: RevisionDecision | null;
+  execution_id: string | null;
+  is_current: boolean;
+  on_current_branch: boolean;
+  track_count: number;
+  preview: RevisionPreview;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RevisionPage {
+  items: Revision[];
+  total: number;
+  /** Pass as `expected_revision` when restoring. */
+  session_revision: number;
+}
+
+export interface RevisionUpdate {
+  label?: string | null;
+  decision?: RevisionDecision | null;
+}
+
+export interface RestoreInput {
+  expected_revision: number;
+  request_id?: string;
+  skip_missing?: boolean;
+}
+
+export interface RestoreResult {
+  revision: Revision;
+  session_revision: number;
+  missing_tracks: string[];
+}
+
+export interface RevisionComparison {
+  a: Revision;
+  b: Revision;
+  changes: string[];
+  metrics: { name: string; a: number | null; b: number | null; delta: number | null }[];
+  playable: boolean;
+  reason: string | null;
+  loudness_match: {
+    available: boolean;
+    reason: string | null;
+    attenuate: "a" | "b" | null;
+    db: number;
+  };
+}
+
+export interface CleanupResult {
+  dry_run: boolean;
+  render_ids: string[];
+  files: number;
+  bytes: number;
+}
+
+// Feedback and the Personal Sound Profile (backend/app/schemas/feedback.py)
+
+export type SoundDimension =
+  | "vocal_presence"
+  | "vocal_warmth"
+  | "bass"
+  | "dynamics"
+  | "compression"
+  | "reverb"
+  | "stereo_width";
+export type FeedbackTarget = "message" | "render" | "revision";
+export type FeedbackRating = "like" | "dislike";
+export type Wish = `${SoundDimension}:${"more" | "less"}`;
+
+export interface FeedbackInput {
+  rating: FeedbackRating;
+  kind: "creative" | "technical";
+  comment: string;
+  wishes: Wish[];
+  /** Required for messages. */
+  conversation_id?: string;
+}
+
+export interface Feedback extends Required<FeedbackInput> {
+  id: string;
+  project_id: string;
+  target_type: FeedbackTarget;
+  target_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PreferenceScope = "global" | "genre" | "project";
+
+export interface PreferenceInput {
+  dimension: SoundDimension;
+  /** From -2 (much less) to 2 (much more). */
+  amount: number;
+  scope: PreferenceScope;
+  project_id?: string;
+  genre?: string;
+  note?: string;
+}
+
+export interface Preference {
+  id: number;
+  scope: PreferenceScope;
+  project_id: string | null;
+  project_name: string | null;
+  genre: string | null;
+  dimension: SoundDimension;
+  amount: number;
+  note: string;
+  source: "manual" | "feedback";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PreferenceSuggestion {
+  scope: "global" | "project";
+  project_id: string | null;
+  project_name: string | null;
+  dimension: SoundDimension;
+  amount: number;
+  evidence: string[];
+  reason: string;
+}
+
+export interface SoundProfile {
+  preferences: Preference[];
+  suggestions: PreferenceSuggestion[];
 }

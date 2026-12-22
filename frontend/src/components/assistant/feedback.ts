@@ -1,52 +1,56 @@
-/**
- * Like or dislike feedback on assistant replies. The backend has no feedback endpoint,
- * so it is saved on this device only (localStorage), keyed by conversation and message.
- * Nothing is sent anywhere.
- */
-import { useCallback, useSyncExternalStore } from "react";
+import type { FeedbackInput, SoundDimension, Wish } from "../../api/types";
 
-export interface MessageFeedback {
-  rating: "up" | "down";
-  comment: string;
-  saved_at: string;
+/** Labels of the sound dimensions, in the order they are shown. */
+export const DIMENSIONS: { id: SoundDimension; label: string }[] = [
+  { id: "vocal_presence", label: "Vocal presence" },
+  { id: "vocal_warmth", label: "Vocal warmth" },
+  { id: "bass", label: "Bass" },
+  { id: "dynamics", label: "Dynamics" },
+  { id: "compression", label: "Compression" },
+  { id: "reverb", label: "Reverb" },
+  { id: "stereo_width", label: "Stereo width" },
+];
+
+export function dimensionLabel(id: SoundDimension): string {
+  return DIMENSIONS.find((dimension) => dimension.id === id)?.label ?? id;
 }
 
-const STORAGE_KEY = "mixsmith.assistant.feedback";
-type Store = Record<string, MessageFeedback>;
-const listeners = new Set<() => void>();
-let store: Store = read();
+/** none, more, less, none: one press each. */
+export function nextWish(wishes: Wish[], dimension: SoundDimension): Wish[] {
+  const rest = wishes.filter((wish) => !wish.startsWith(`${dimension}:`));
+  if (wishes.includes(`${dimension}:more`)) return [...rest, `${dimension}:less`];
+  if (wishes.includes(`${dimension}:less`)) return rest;
+  return [...rest, `${dimension}:more`];
+}
 
-function read(): Store {
+const LEGACY_KEY = "mixsmith.assistant.feedback";
+
+function readLegacy(): Record<string, unknown> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as unknown;
-    return typeof parsed === "object" && parsed !== null ? (parsed as Store) : {};
+    const parsed = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? "{}") as unknown;
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
   } catch {
     return {};
   }
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+/** Feedback that an earlier version kept in this browser, ready to save in the project. */
+export function legacyFeedback(conversationId: string, messageId: string): FeedbackInput | null {
+  const entry = readLegacy()[`${conversationId}:${messageId}`];
+  if (typeof entry !== "object" || entry === null || !("rating" in entry)) return null;
+  const comment = "comment" in entry && typeof entry.comment === "string" ? entry.comment : "";
+  return {
+    rating: entry.rating === "down" ? "dislike" : "like",
+    kind: "creative",
+    comment,
+    wishes: [],
+    conversation_id: conversationId,
+  };
 }
 
-export function useMessageFeedback(conversationId: string, messageId: string) {
-  const key = `${conversationId}:${messageId}`;
-  const value = useSyncExternalStore(subscribe, () => store[key]);
-  const save = useCallback(
-    (next: Omit<MessageFeedback, "saved_at"> | null) => {
-      const copy = { ...store };
-      if (next === null) delete copy[key];
-      else copy[key] = { ...next, saved_at: new Date().toISOString() };
-      store = copy;
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
-      } catch {
-        // Storage full or blocked: the choice still shows until reload.
-      }
-      for (const listener of listeners) listener();
-    },
-    [key],
-  );
-  return [value, save] as const;
+export function forgetLegacyFeedback(conversationId: string, messageId: string) {
+  const store = readLegacy();
+  delete store[`${conversationId}:${messageId}`];
+  if (Object.keys(store).length === 0) localStorage.removeItem(LEGACY_KEY);
+  else localStorage.setItem(LEGACY_KEY, JSON.stringify(store));
 }

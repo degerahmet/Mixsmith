@@ -1,44 +1,21 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
-import { dbToGain } from "../../audio/engine";
-import { type PlaybackController, usePlaybackState } from "../../audio/playback";
+import type { PlaybackController } from "../../audio/playback";
 
 /**
- * Temporarily lower the output volume by `attenuationDb` while a loudness-matched
- * comparison is on. The listener's own volume is remembered and put back when matching
- * is turned off or the page closes. Moving the volume during a match moves the
- * remembered volume with it.
+ * Turn one version down by `attenuationDb` while a loudness-matched comparison is on.
+ * The trim belongs to that version and comes after the meters: the listener's volume, the
+ * mix, the measurements, and exports do not change.
  */
 export function useLoudnessMatch(
   controller: PlaybackController,
-  enabled: boolean,
+  /** The louder version, or null when matching is off. */
+  versionKey: string | null,
   attenuationDb: number,
 ) {
-  const { volume } = usePlaybackState();
-  const base = useRef<number | null>(null);
-  const applied = useRef<{ value: number; factor: number } | null>(null);
-
-  // Restore the listener's volume when matching stops (or on unmount).
   useEffect(() => {
-    if (!enabled) return;
-    return () => {
-      if (base.current !== null) controller.setVolume(base.current);
-      base.current = null;
-      applied.current = null;
-    };
-  }, [controller, enabled]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    const factor = dbToGain(-Math.max(0, attenuationDb));
-    if (base.current === null) {
-      base.current = volume;
-    } else if (applied.current && Math.abs(volume - applied.current.value) > 1e-3) {
-      // The volume was moved elsewhere (the transport): treat it as the new base.
-      base.current = Math.min(1, volume / applied.current.factor);
-    }
-    const target = base.current * factor;
-    if (Math.abs(target - volume) > 1e-4) controller.setVolume(target);
-    applied.current = { value: controller.getState().volume, factor };
-  }, [controller, enabled, attenuationDb, volume]);
+    if (versionKey === null) return;
+    controller.setTrims({ [versionKey]: -Math.max(0, attenuationDb) });
+    return () => controller.setTrims({});
+  }, [controller, versionKey, attenuationDb]);
 }

@@ -26,6 +26,7 @@ import { ProjectArtwork } from "../projects/ProjectArtwork";
 import { IconButton } from "../ui/Button";
 import { Slider } from "../ui/Controls";
 import { Icon } from "../ui/Icon";
+import { LoopMenu } from "./LoopMenu";
 import { LevelHistory } from "./LevelHistory";
 
 const SEEK_STEP = 5;
@@ -161,8 +162,13 @@ function toVersion(render: Render): PlaybackVersion {
     kind: "render",
     renderId: render.id,
     label: renderLabel(render),
-    duration: render.duration_seconds ?? 0,
+    duration: render.analysis?.duration_seconds ?? render.duration_seconds ?? 0,
+    offset: render.start_seconds,
   };
+}
+
+function labelOf(version: PlaybackVersion): string {
+  return version.kind === "render" ? version.label : "Live mix";
 }
 
 function sameVersion(a: PlaybackVersion, b: PlaybackVersion) {
@@ -308,11 +314,12 @@ function useSpaceShortcut(enabled: boolean) {
 export function GlobalTransport({ leading }: { leading?: ReactNode }) {
   const controller = usePlaybackController();
   const { engine } = controller;
-  const { session, version, loop, volume, canPlay } = usePlaybackState();
+  const { session, version, pending, versionError, loop, loopRange, volume, canPlay } =
+    usePlaybackState();
   const { playing, duration } = useEngineSnapshot();
   useSpaceShortcut(canPlay);
 
-  const versionLabel = version.kind === "render" ? version.label : "Live mix";
+  const versionLabel = labelOf(version);
 
   return (
     <section className="global-transport" aria-label="Player" data-playing={playing || undefined}>
@@ -335,8 +342,13 @@ export function GlobalTransport({ leading }: { leading?: ReactNode }) {
                 {session.sessionName}
                 <span className="gt-version" data-kind={version.kind}>
                   <Icon name={version.kind === "render" ? "file-audio" : "activity"} size={12} />
-                  {versionLabel}
+                  {pending ? `Loading ${labelOf(pending)}` : versionLabel}
                 </span>
+                {versionError && (
+                  <span className="gt-version-error" role="alert">
+                    {versionError}
+                  </span>
+                )}
               </span>
             </div>
           </>
@@ -356,12 +368,19 @@ export function GlobalTransport({ leading }: { leading?: ReactNode }) {
           <IconButton
             icon="repeat"
             size="sm"
-            label={loop ? "Loop on" : "Loop off"}
+            label={
+              !loop
+                ? "Loop off"
+                : loopRange
+                  ? `Looping ${formatTime(loopRange.start, false)} to ${formatTime(loopRange.end, false)}`
+                  : "Loop on"
+            }
             aria-pressed={loop}
             disabled={!canPlay}
             className="gt-loop"
             onClick={() => controller.setLoop(!loop)}
           />
+          <LoopMenu duration={duration} disabled={!canPlay} />
           <button
             type="button"
             className="gt-play"

@@ -659,10 +659,64 @@
   background: var(--primary-soft);
 }
 
+.ai-feedback-details {
+  overflow: hidden;
+}
+
 .ai-feedback-form {
   display: flex;
+  flex-direction: column;
   gap: var(--space-2);
-  overflow: hidden;
+  padding: var(--space-1);
+}
+
+.ai-feedback-note {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.ai-wishes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ai-wishes legend {
+  padding: 0 0 var(--space-1);
+}
+
+.ai-wish {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.75rem;
+  padding: 0 var(--space-3);
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-caption);
+  background: var(--surface-interactive);
+  border: 0;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.ai-wish:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+
+.ai-wish[data-direction] {
+  color: var(--primary-ink);
+  background: var(--primary-soft);
+}
+
+.ai-wish[data-direction="less"] {
+  color: var(--fg);
+  background: var(--secondary-soft);
 }
 
 .ai-feedback-input {
