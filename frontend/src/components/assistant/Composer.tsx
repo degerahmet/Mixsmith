@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { type KeyboardEvent, useId, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { Render, Track } from "../../api/types";
 import { spring } from "../../design/motion";
@@ -7,7 +7,7 @@ import type { AssistantAttachment } from "../../hooks/useAssistant";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
-import { renderLabel } from "./format";
+import { mentionAt, renderLabel } from "./format";
 import { TrackChip } from "./TrackChip";
 
 const MAX_CHARS = 8000;
@@ -36,7 +36,8 @@ interface ComposerProps {
 
 /**
  * The message box: grows with its text, Enter sends, Shift+Enter adds a line, Escape stops
- * a running reply. References are project tracks or renders, sent as names and ids only.
+ * a running reply. Typing @ offers the session's tracks. References are project tracks or
+ * renders, sent as names and ids only.
  */
 export function Composer({
   value,
@@ -54,7 +55,35 @@ export function Composer({
 }: ComposerProps) {
   const inputId = useId();
   const hintId = useId();
+  const listId = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const [caret, setCaret] = useState(0);
+  const [choice, setChoice] = useState(0);
+  const [dismissed, setDismissed] = useState<number | null>(null);
+
+  const mention = mentionAt(value, Math.min(caret, value.length));
+  const matches =
+    mention && mention.start !== dismissed
+      ? attachableTracks
+          .filter((t) => t.name.toLowerCase().includes(mention.query.toLowerCase()))
+          .slice(0, 6)
+      : [];
+  const active = matches[Math.min(choice, matches.length - 1)];
+
+  function pick(track: Track) {
+    if (!mention) return;
+    const before = `${value.slice(0, mention.start)}${track.name} `;
+    onChange(before + value.slice(caret).replace(/^ /, ""));
+    if (!references.some((r) => r.attachment.kind === "track" && r.attachment.id === track.id)) {
+      onAttach({ kind: "track", id: track.id, name: track.name });
+    }
+    setCaret(before.length);
+    setChoice(0);
+    requestAnimationFrame(() => {
+      textarea.current?.focus();
+      textarea.current?.setSelectionRange(before.length, before.length);
+    });
+  }
 
   useLayoutEffect(() => {
     const element = textarea.current;
@@ -64,6 +93,24 @@ export function Composer({
   }, [value]);
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (active && !event.nativeEvent.isComposing) {
+      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+      if (step !== 0) {
+        event.preventDefault();
+        setChoice((matches.indexOf(active) + step + matches.length) % matches.length);
+        return;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        pick(active);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDismissed(mention?.start ?? null);
+        return;
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (!streaming) onSubmit();
@@ -115,6 +162,23 @@ export function Composer({
           ))}
         </ul>
       )}
+      {active && (
+        <ul id={listId} className="ai-mentions" role="listbox" aria-label="Tracks">
+          {matches.map((track) => (
+            <li
+              key={track.id}
+              id={`${listId}-${track.id}`}
+              role="option"
+              aria-selected={track === active}
+              // Keep the caret in the text box.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pick(track)}
+            >
+              <TrackChip track={track} />
+            </li>
+          ))}
+        </ul>
+      )}
       <label htmlFor={inputId} className="visually-hidden">
         Message the assistant
       </label>
@@ -126,11 +190,22 @@ export function Composer({
         value={value}
         placeholder={placeholder}
         aria-describedby={hintId}
-        onChange={(event) => onChange(event.target.value)}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={active !== undefined}
+        aria-controls={listId}
+        aria-activedescendant={active ? `${listId}-${active.id}` : undefined}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setCaret(event.target.selectionStart);
+          setChoice(0);
+          setDismissed(null);
+        }}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onKeyDown={onKeyDown}
       />
       <span id={hintId} className="visually-hidden">
-        Enter sends, Shift+Enter adds a new line, Escape stops a running reply.
+        Enter sends, Shift+Enter adds a new line, @ mentions a track, Escape stops a running reply.
       </span>
       <div className="ai-composer-bar">
         <Menu

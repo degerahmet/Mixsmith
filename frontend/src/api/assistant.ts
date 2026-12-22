@@ -1,13 +1,16 @@
-import { ApiError, request } from "./client";
+import { request } from "./client";
 import type {
-  AgentEvent,
   AssistantConfig,
   AssistantConfigUpdate,
   AssistantOverview,
+  AssistantRun,
   Conversation,
   ConversationInput,
   ConversationSummary,
+  MessageAccepted,
+  MessageInput,
   ModelList,
+  Preference,
   ProviderId,
 } from "./types";
 
@@ -45,61 +48,57 @@ export function deleteConversation(projectId: string, id: string) {
   return request<void>(`${conversationsPath(projectId)}/${id}`, { method: "DELETE" });
 }
 
+export function renameConversation(projectId: string, id: string, title: string) {
+  return request<Conversation>(`${conversationsPath(projectId)}/${id}`, {
+    method: "PATCH",
+    json: { title },
+  });
+}
+
+/** Save a message and start answering it. Follow the run with `followRun`. */
+export function sendMessage(projectId: string, id: string, input: MessageInput) {
+  return request<MessageAccepted>(`${conversationsPath(projectId)}/${id}/messages`, {
+    method: "POST",
+    json: input,
+  });
+}
+
 export function cancelTurn(projectId: string, id: string) {
   return request<{ cancelled: boolean }>(`${conversationsPath(projectId)}/${id}/cancel`, {
     method: "POST",
   });
 }
 
-/**
- * Send a message and call `onEvent` for each event of the streamed reply (NDJSON).
- * Errors found before the stream starts reject with an ApiError.
- */
-export async function sendMessage(
+export function decideRun(
   projectId: string,
   id: string,
-  content: string,
-  onEvent: (event: AgentEvent) => void,
-  signal?: AbortSignal,
-): Promise<void> {
-  let response: Response;
-  try {
-    response = await fetch(`${BASE_URL}${conversationsPath(projectId)}/${id}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
-      signal,
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError(0, "Could not reach the server. Check your connection and try again.");
-  }
-  if (!response.ok || !response.body) {
-    let detail = `Request failed with status ${response.status}`;
-    try {
-      const data: unknown = await response.json();
-      if (typeof data === "object" && data !== null && "detail" in data) {
-        if (typeof data.detail === "string") detail = data.detail;
-      }
-    } catch {
-      // Not JSON; keep the generic message.
-    }
-    throw new ApiError(response.status, detail);
-  }
+  runId: string,
+  decision: "accept" | "reject",
+) {
+  return request<AssistantRun>(`${conversationsPath(projectId)}/${id}/runs/${runId}/${decision}`, {
+    method: "POST",
+  });
+}
 
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += value;
-    let newline = buffer.indexOf("\n");
-    while (newline >= 0) {
-      const line = buffer.slice(0, newline).trim();
-      buffer = buffer.slice(newline + 1);
-      if (line) onEvent(JSON.parse(line) as AgentEvent);
-      newline = buffer.indexOf("\n");
-    }
-  }
-  if (buffer.trim()) onEvent(JSON.parse(buffer) as AgentEvent);
+export function runEventsUrl(projectId: string, id: string, runId: string) {
+  return `${BASE_URL}${conversationsPath(projectId)}/${id}/runs/${runId}/events`;
+}
+
+function preferencesPath(projectId: string) {
+  return `/api/projects/${encodeURIComponent(projectId)}/assistant/preferences`;
+}
+
+export function listPreferences(projectId: string, signal?: AbortSignal) {
+  return request<Preference[]>(preferencesPath(projectId), { signal });
+}
+
+export function confirmPreference(projectId: string, id: string, scope: "project" | "global") {
+  return request<Preference>(`${preferencesPath(projectId)}/${id}/confirm`, {
+    method: "POST",
+    json: { scope },
+  });
+}
+
+export function deletePreference(projectId: string, id: string) {
+  return request<void>(`${preferencesPath(projectId)}/${id}`, { method: "DELETE" });
 }

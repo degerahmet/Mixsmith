@@ -1,25 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import {
   cancelTurn,
+  confirmPreference,
   createConversation,
+  decideRun,
   deleteConversation,
+  deletePreference,
   getAssistantOverview,
   getConversation,
   listConversations,
   listModels,
-  sendMessage,
+  listPreferences,
+  renameConversation,
   updateAssistantConfig,
 } from "../api/assistant";
 import { errorMessage } from "../api/client";
-import type { AgentEvent, ConversationInput, ProviderId, ToolCallRecord } from "../api/types";
+import type { Conversation, ConversationInput, ProviderId } from "../api/types";
+import {
+  attachRun,
+  chatKey,
+  conversationsKey,
+  getChat,
+  type OutgoingMessage,
+  sendTurn,
+  setChat,
+  subscribeChats,
+} from "./assistantRuns";
 
 const assistantKey = ["assistant"] as const;
-// Conversations live under ["projects"], so project mutations refresh them too.
-const conversationsKey = (projectId: string) =>
-  ["projects", "detail", projectId, "assistant"] as const;
-
 export function useAssistantOverview() {
   return useQuery({
     queryKey: [...assistantKey, "overview"],
@@ -87,122 +97,82 @@ export function useDeleteConversation(projectId: string) {
   });
 }
 
-/** The reply being streamed right now. */
-export interface LiveTurn {
-  prompt: string;
-  text: string;
-  toolCalls: ToolCallRecord[];
-  notices: string[];
-  error: string | null;
-  status: "streaming" | "completed" | "cancelled" | "failed";
+export function useRenameConversation(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) =>
+      renameConversation(projectId, id, title),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: conversationsKey(projectId) }),
+  });
 }
 
-function applyEvent(turn: LiveTurn, event: AgentEvent): LiveTurn {
-  switch (event.type) {
-    case "text_delta":
-      return { ...turn, text: turn.text + event.text };
-    case "message":
-      // The finished message replaces the deltas that built it.
-      return { ...turn, text: event.text };
-    case "tool_call_started":
-      return {
-        ...turn,
-        toolCalls: [
-          ...turn.toolCalls,
-          {
-            call_id: event.call_id,
-            name: event.name,
-            arguments: event.arguments,
-            ok: null,
-            summary: null,
-          },
-        ],
-      };
-    case "tool_call_finished":
-      return {
-        ...turn,
-        toolCalls: turn.toolCalls.map((call) =>
-          call.call_id === event.call_id ? { ...call, ok: event.ok, summary: event.summary } : call,
-        ),
-      };
-    case "notice":
-      return { ...turn, notices: [...turn.notices, event.message] };
-    case "error":
-      return { ...turn, error: event.message };
-    case "done":
-      return { ...turn, status: event.status };
-    default:
-      return turn;
-  }
+/** Keep or undo what a run changed. */
+export function useDecideRun(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      conversationId,
+      runId,
+      decision,
+    }: {
+      conversationId: string;
+      runId: string;
+      decision: "accept" | "reject";
+    }) => decideRun(projectId, conversationId, runId, decision),
+    // Also after a refusal: the run or the session is not what the card shows.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["projects"] }),
+  });
 }
 
-/*
- * Streaming state lives in a module-level store, not in component state, so a reply keeps
- * streaming (and stays visible) when the assistant panel is resized, collapsed, or swapped
- * between the studio panel and Agent Only. Only the stop button cancels a reply.
- */
-
-interface ChatEntry {
-  live: LiveTurn | null;
-  error: string | null;
-  running: boolean;
+export function usePreferences(projectId: string) {
+  return useQuery({
+    queryKey: [...conversationsKey(projectId), "preferences"],
+    queryFn: ({ signal }) => listPreferences(projectId, signal),
+  });
 }
 
-const IDLE: ChatEntry = { live: null, error: null, running: false };
-const chats = new Map<string, ChatEntry>();
-const chatListeners = new Set<() => void>();
-
-const chatKey = (projectId: string, conversationId: string) => `${projectId}:${conversationId}`;
-
-function setChat(key: string, update: (entry: ChatEntry) => ChatEntry) {
-  chats.set(key, update(chats.get(key) ?? IDLE));
-  for (const listener of chatListeners) listener();
-}
-
-function subscribeChats(listener: () => void) {
-  chatListeners.add(listener);
-  return () => chatListeners.delete(listener);
+export function useAnswerPreference(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, answer }: { id: string; answer: "project" | "global" | "no" }) => {
+      if (answer === "no") await deletePreference(projectId, id);
+      else await confirmPreference(projectId, id, answer);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: conversationsKey(projectId) }),
+  });
 }
 
 /**
- * Send messages to one conversation and follow the streamed reply. When the turn ends
- * the saved conversation is refetched, so the live turn is only shown while it runs.
+ * Send messages to one conversation and follow the reply. When the run ends the saved
+ * conversation is refetched, so the live turn is only shown while it runs. A run that is
+ * already going (after a reload, or started in another window) is picked up.
  */
-export function useAssistantChat(projectId: string, conversationId: string | null) {
+export function useAssistantChat(
+  projectId: string,
+  conversationId: string | null,
+  // undefined while it loads.
+  conversation: Conversation | undefined,
+) {
   const queryClient = useQueryClient();
   const key = conversationId ? chatKey(projectId, conversationId) : null;
-  const entry = useSyncExternalStore(subscribeChats, () => (key ? (chats.get(key) ?? IDLE) : IDLE));
+  const entry = useSyncExternalStore(subscribeChats, () => getChat(key));
+
+  const activeRunId = conversation?.active_run_id ?? null;
+  const question = conversation?.messages.find(
+    (message) => message.run_id === activeRunId && message.role === "user",
+  );
+  useEffect(() => {
+    if (!conversationId || !activeRunId || !question) return;
+    attachRun(queryClient, projectId, conversationId, {
+      id: activeRunId,
+      prompt: question.content,
+      selectedTrackIds: question.selected_track_ids,
+    });
+  }, [queryClient, projectId, conversationId, activeRunId, question]);
 
   const send = useCallback(
-    // `id` overrides the conversation when it was created a moment ago.
-    async (prompt: string, id: string | null = conversationId) => {
-      if (!id) return false;
-      const target = chatKey(projectId, id);
-      if (chats.get(target)?.running) return false;
-      let started = false;
-      setChat(target, () => ({
-        running: true,
-        error: null,
-        live: { prompt, text: "", toolCalls: [], notices: [], error: null, status: "streaming" },
-      }));
-      try {
-        await sendMessage(projectId, id, prompt, (event) => {
-          started = true;
-          setChat(target, (current) => ({
-            ...current,
-            live: current.live ? applyEvent(current.live, event) : current.live,
-          }));
-        });
-      } catch (caught) {
-        setChat(target, (current) => ({ ...current, error: errorMessage(caught) }));
-      } finally {
-        await queryClient.invalidateQueries({ queryKey: conversationsKey(projectId) });
-        setChat(target, (current) => ({ ...current, running: false, live: null }));
-      }
-      // False when the reply never started (for example the provider was not ready).
-      return started;
-    },
-    [conversationId, projectId, queryClient],
+    (id: string, message: OutgoingMessage) => sendTurn(queryClient, projectId, id, message),
+    [projectId, queryClient],
   );
 
   const cancel = useCallback(async () => {
@@ -214,18 +184,10 @@ export function useAssistantChat(projectId: string, conversationId: string | nul
         ...current,
         error: errorMessage(caught),
       }));
-    } finally {
-      await queryClient.invalidateQueries({ queryKey: conversationsKey(projectId) });
     }
-  }, [conversationId, projectId, queryClient]);
+  }, [conversationId, projectId]);
 
-  return {
-    live: entry.live,
-    error: entry.error,
-    send,
-    cancel,
-    streaming: entry.live?.status === "streaming",
-  };
+  return { live: entry.live, error: entry.error, send, cancel };
 }
 
 /*

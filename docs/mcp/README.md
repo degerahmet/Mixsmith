@@ -22,6 +22,9 @@ cd backend
 | `--project ID` | A project the agent may use. Repeat it for several projects. |
 | `MIXSMITH_MCP_PROJECTS=id1,id2` | The same, set in the environment. |
 | `--all-projects` (or `MIXSMITH_MCP_PROJECTS=*`) | Every project in `DATA_DIR`. |
+| `--read-only` | Only tools that change nothing. |
+| `--tools a,b` | Only these tools, with the assistant's [rules](../agent-tools.md#the-toolbox). Needs exactly one `--project`. |
+| `--max-calls N`, `--session ID` | With `--tools`: a limit on calls, and the default session. |
 | `DATA_DIR` | The studio's data folder. Set it explicitly: an MCP client may start the server from any folder. |
 
 With no project named, the server refuses to start.

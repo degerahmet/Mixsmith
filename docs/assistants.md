@@ -16,9 +16,10 @@ Mixsmith has two interchangeable assistant providers behind one interface
 | Streaming | Codex JSONL events, one item at a time (Codex 0.162 sends each finished message whole) | Token by token |
 | Cancellation | Kills the Codex process group (Codex and the MCP server it started) | Shuts the HTTP connection down |
 
-The chat assistant described here talks with you and calls tools in its own loop. The
-**agent orchestrator** ([agents.md](agents.md)) uses the same two providers differently:
-they only return JSON plans, which Mixsmith validates and executes itself.
+This document is about the providers. How the assistant works is described in
+[agent-architecture.md](agent-architecture.md). The **plan-then-execute orchestrator**
+([agents.md](agents.md)) uses the same two providers differently: they only return JSON
+plans, which Mixsmith validates and executes itself.
 
 Each project chooses its provider in **Project settings** (`settings.ai_provider`, and
 `settings.ollama_model` for Ollama). How to reach each provider and the limits that apply
@@ -29,12 +30,12 @@ to every project are in **Settings → AI assistants**, stored in `DATA_DIR/assi
 No studio tool returns audio data: they return measurements, settings, and file names
 inside the workspace. On top of that:
 
-- **Codex** runs in an empty scratch folder (`DATA_DIR/assistant/codex/<conversation>`),
-  never in a project workspace, with:
+- **Codex** runs in a scratch folder (`DATA_DIR/assistant/codex/<conversation>`) that holds
+  only a copy of Mixsmith's skills, never in a project workspace, with:
   - `--sandbox read-only` and `-c sandbox_mode="read-only"` (resume has no `--sandbox` flag), and `approval_policy="never"`, so sandbox denials are not escalated;
   - `--ignore-user-config`, so your own Codex MCP servers, plugins, and model settings do not join the run;
   - its shell, unified exec, web search, browser, computer use, image, plugin, app, memory, hook, and multi-agent features switched off (`--disable <feature>` for each feature this CLI lists);
-  - the Mixsmith MCP server scoped with `--project <id>` to the one project in the conversation.
+  - the Mixsmith MCP server scoped to the one project in the conversation, and to the tools and number of calls allowed for the message.
 
   Mixsmith never passes `--dangerously-bypass-approvals-and-sandbox` or
   `danger-full-access`; `build_command` refuses to produce either.
@@ -74,15 +75,17 @@ A first turn runs:
 codex exec --json --skip-git-repo-check --ignore-user-config --sandbox read-only \
   -c sandbox_mode="read-only" -c approval_policy="never" -c web_search="disabled" \
   -c mcp_servers.mixsmith.command="<backend python>" \
-  -c mcp_servers.mixsmith.args=["-m", "app.mcp", "--project", "<project id>"] \
+  -c mcp_servers.mixsmith.args=["-m", "app.mcp", "--project", "<project id>",
+     "--tools", "<this message's tools>", "--max-calls", "12", "--session", "<session id>"] \
   -c mcp_servers.mixsmith.cwd="<backend dir>" \
   -c mcp_servers.mixsmith.env={DATA_DIR = "...", DATABASE_URL = "sqlite:///..."} \
   -c mcp_servers.mixsmith.startup_timeout_sec=30 -c mcp_servers.mixsmith.tool_timeout_sec=660 \
   --disable shell_tool --disable unified_exec ... [--model <model>] -
 ```
 
-The prompt (instructions plus the user's message) goes on stdin. Later turns run
-`codex exec resume [same options] <thread id> -` with only the new message. A
+The prompt (instructions, context, and the user's message) goes on stdin. Later turns run
+`codex exec resume [same options] <thread id> -` with fresh project context and the new
+message. A
 non-SQLite `DATABASE_URL` is not put on the command line; the MCP server reads it from
 `.env` itself.
 
@@ -167,9 +170,8 @@ calling to "Off" does the same for any model.
 ### Context limit
 
 `context_tokens` (default 8192) is sent as `num_ctx`, capped to the model's own context
-length. A quarter of the window is kept for the reply. Older history is dropped first,
-then older tool results are shortened. A single message that does not fit fails with
-`context_overflow`.
+length. What goes into it is decided by the [context manager](context-management.md). During
+the tool loop, older tool results are shortened first.
 
 ## API
 
@@ -178,23 +180,17 @@ then older tool results are shortened. A single message that does not fit fails 
 | `GET /api/assistant?refresh=` | Providers with info (local or cloud, data notice) and availability, plus the configuration |
 | `GET /api/assistant/providers/{codex,ollama}/models` | Models to choose from |
 | `GET/PATCH /api/assistant/config` | Read or partially update `assistant.json` (null or "" clears `executable` and `model`) |
-| `GET/POST /api/projects/{id}/assistant/conversations` | List, or start one (provider and model default to the project's) |
-| `GET/DELETE /api/projects/{id}/assistant/conversations/{cid}` | Read with messages, or delete (stops it first) |
-| `POST /api/projects/{id}/assistant/conversations/{cid}/messages` | Send `{"content"}`; the reply streams as NDJSON |
-| `POST /api/projects/{id}/assistant/conversations/{cid}/cancel` | Stop the reply |
 
-Problems found before a reply starts are normal errors with `detail` and a `code`:
+Conversations, runs, and undo: [agent-runtime.md](agent-runtime.md#api). Live events:
+[agent-streaming.md](agent-streaming.md).
+
+Problems found before a run starts are normal errors with `detail` and a `code`:
 `not_installed`/`unavailable` (503), `not_authenticated`/`consent_required`/
-`unsupported_version` (409), `invalid_request` (400), and 409 while a reply is still
-running. Problems during a reply arrive as an `error` event followed by `done`.
+`unsupported_version` (409), `invalid_request` (400), and 409 while a run is active in the
+project. Later problems end the run with `run.failed`.
 
-Stream events (`app/agents/base.py`): `session_started`, `text_delta`, `message`,
-`tool_call_started`, `tool_call_finished`, `notice`, `error`, and always a final `done`
-with `status` (`completed`, `cancelled`, `failed`) and token `usage`. Closing the
-connection cancels the turn.
-
-Conversations are saved in the project workspace as
-`session/assistant/<conversation id>.json`, so they move to trash with the project.
+Conversations are saved in SQLite. Older ones from `session/assistant/<id>.json` are
+imported once and the files moved to `session/assistant/imported/`.
 
 ## Tests
 
@@ -209,4 +205,5 @@ pytest tests/test_assistant_codex.py tests/test_assistant_ollama.py
   events, a crash, a hang that is cancelled or times out).
 - Ollama tests run a scripted HTTP server on 127.0.0.1 and call the real tool registry
   against a real test project.
-- `MIXSMITH_LIVE_CODEX=1` adds one turn against the real, logged-in Codex CLI.
+- `MIXSMITH_LIVE_CODEX=1` adds one turn against the real, logged-in Codex CLI, and
+  `MIXSMITH_LIVE_OLLAMA=<installed model>` one against the real Ollama.
