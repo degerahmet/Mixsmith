@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from sqlalchemy.engine import make_url
 
+from app.audio import io
 from app.core.config import APP_NAME, APP_VERSION, settings
 from app.schemas.system import SystemInfo
 
@@ -17,4 +18,5 @@ def system_info() -> SystemInfo:
         projects_dir=str(settings.projects_dir),
         # Never echo credentials: show only the backend name and, for SQLite, the file.
         database=make_url(settings.database_url).render_as_string(hide_password=True),
+        ffmpeg_available=io.ffmpeg_path() is not None,
     )

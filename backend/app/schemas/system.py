@@ -17,3 +17,5 @@ class SystemInfo(BaseModel):
     data_dir: str
     projects_dir: str
     database: str
+    # Optional: only files that the built-in decoders cannot read need it.
+    ffmpeg_available: bool

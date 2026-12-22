@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# Stage 1: install dependencies into a virtualenv. Only pyproject.toml is copied,
-# so this layer stays cached until dependencies change.
+# Stage 1: install the locked dependencies into a virtualenv. Only the lock files are
+# copied, so this layer stays cached until they change (make lock).
 FROM python:3.15-slim AS deps
 
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -9,19 +9,12 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /build
-COPY pyproject.toml .
+COPY requirements.lock requirements-dev.lock ./
 
 # Set INSTALL_DEV=true for the dev image (tests, Ruff, mypy).
 ARG INSTALL_DEV=false
-RUN python - > requirements.txt <<'EOF'
-import os, tomllib
-project = tomllib.load(open("pyproject.toml", "rb"))["project"]
-deps = project["dependencies"]
-if os.environ["INSTALL_DEV"] == "true":
-    deps += project["optional-dependencies"]["dev"]
-print("\n".join(deps))
-EOF
-RUN pip install -r requirements.txt
+RUN if [ "$INSTALL_DEV" = "true" ]; then lock=requirements-dev.lock; else lock=requirements.lock; fi \
+    && pip install --require-hashes -r "$lock"
 
 # Stage 2: slim runtime image running as a non-root user.
 FROM python:3.15-slim AS runtime

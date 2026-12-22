@@ -1,13 +1,29 @@
-# Common tasks. Everything except up, down, and prod-up needs the stack running (make up).
+# Common tasks. test, lint, format, migrate, revision, and seed need the Docker stack
+# running (make up).
 COMPOSE ?= docker compose
 BACKEND = $(COMPOSE) exec backend
 FRONTEND = $(COMPOSE) exec frontend
+LOCK = uv pip compile pyproject.toml --quiet --upgrade --universal --python-version 3.12 \
+	--generate-hashes --no-annotate --custom-compile-command "make lock"
 
 .DEFAULT_GOAL := help
-.PHONY: help up down logs test lint format migrate revision seed prod-up
+.PHONY: help dev check lock licenses up down logs test lint format migrate revision seed prod-up
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
+
+dev: ## Set up and start the studio without Docker
+	python3 scripts/dev.py
+
+check: ## Start the studio with an empty data folder, test it, and stop
+	python3 scripts/dev.py --check
+
+lock: ## Update the backend lock files after changing pyproject.toml (needs uv)
+	cd backend && $(LOCK) -o requirements.lock
+	cd backend && $(LOCK) --extra dev -o requirements-dev.lock
+
+licenses: ## List the licenses of all installed dependencies
+	backend/.venv/bin/python scripts/licenses.py
 
 up: ## Build and start the dev stack in the background
 	$(COMPOSE) up --build -d

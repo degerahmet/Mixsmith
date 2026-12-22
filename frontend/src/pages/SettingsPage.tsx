@@ -104,6 +104,12 @@ export function SettingsPage() {
                 <dd>
                   <code className="path">{info.data.database}</code>
                 </dd>
+                <dt>FFmpeg</dt>
+                <dd>
+                  {info.data.ffmpeg_available
+                    ? "Found. It opens audio files that the built-in decoders cannot read."
+                    : "Not found. WAV, FLAC, MP3, and AIFF work without it; install it only for files that do not open."}
+                </dd>
               </dl>
             )}
             <p className="muted small">

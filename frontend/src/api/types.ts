@@ -79,6 +79,7 @@ export interface SystemInfo {
   data_dir: string;
   projects_dir: string;
   database: string;
+  ffmpeg_available: boolean;
 }
 
 // Audio engine (backend/app/schemas/audio.py and backend/app/audio/*).
