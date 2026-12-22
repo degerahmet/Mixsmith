@@ -5,7 +5,7 @@ import re
 
 from app.agents.context import SessionFacts
 from app.agents.intents import IntentResult, normalize
-from app.agents.policies import OUTPUT_TOOLS, changes_session
+from app.agents.policies import OUTPUT_TOOLS, needs_change_request
 from app.agents.skills import SkillRegistry
 from app.tools.registry import ToolRegistry
 
@@ -52,7 +52,9 @@ def select_tools(
     for name in [*READ_BASICS, *wanted]:
         if name in ordered or name in NEVER or name not in registry.names():
             continue
-        if _changes(registry, name) and not intent.may_change:
+        # A new master is a preview: it changes no settings, so asking for a render is enough.
+        asked = name == "render_master_preview" and ASKS_FOR_RENDER.search(text)
+        if _changes(registry, name) and not intent.may_change and not asked:
             continue
         if name in OUTPUT_TOOLS and not intent.may_export:
             continue
@@ -73,4 +75,4 @@ def core_only(names: list[str]) -> list[str]:
 
 
 def _changes(registry: ToolRegistry, name: str) -> bool:
-    return changes_session(name, read_only=registry.get(name).read_only)
+    return needs_change_request(name, read_only=registry.get(name).read_only)

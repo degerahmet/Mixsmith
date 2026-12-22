@@ -253,6 +253,47 @@ def test_a_session_can_be_saved_as_a_custom_profile(client: TestClient, project:
     assert client.delete("/api/mastering/profiles/My sound").status_code == 204
 
 
+def test_targets_set_by_hand_survive_unrelated_edits(client: TestClient, project: Json) -> None:
+    item = start(client, project, track_id=project["track"]["id"], profile="balanced")
+    url = f"{base(project)}/{item['id']}"
+    mine = {
+        "integrated_lufs": None,
+        "true_peak_dbtp": -2.0,
+        "max_limiter_reduction_db": 1.5,
+        "max_crest_loss_db": 6.0,
+    }
+    client.patch(f"{url}/targets", json=mine)
+
+    def generate(**body: Any) -> Json:
+        response = client.post(f"{url}/generate", json=body)
+        assert response.status_code == 200, response.text
+        targets: Json = response.json()["config"]["targets"]
+        assert response.json()["config"]["chain"][-1]["effect"]["ceiling_db"] == -2.0
+        return targets
+
+    warm = generate(controls={"warmth": 0.5})
+    assert {key: warm[key] for key in mine} == mine
+    options = generate(reference_options={"tonal_intensity": 0.3})
+    assert {key: options[key] for key in mine} == mine
+
+    # The loudness control and a louder profile are about loudness, so they do move it.
+    louder = generate(controls={"warmth": 0.5, "loudness": 0.5})
+    assert louder["integrated_lufs"] == -12.0
+    assert louder["true_peak_dbtp"] == -2.0 and louder["max_crest_loss_db"] == 6.0
+    loud = generate(profile="loud", controls={})
+    assert loud["integrated_lufs"] == -9.5 and loud["true_peak_dbtp"] == -2.0
+
+    versions = client.post(f"{url}/alternatives", json={"profiles": ["dynamic", "balanced"]})
+    assert versions.status_code == 202, versions.text
+    detail = client.get(url).json()
+    assert detail["candidates"]
+    for candidate in detail["candidates"]:
+        report = client.get(
+            f"/api/projects/{project['id']}/mastering-candidates/{candidate['id']}"
+        ).json()
+        assert report["config"]["targets"]["true_peak_dbtp"] == -2.0
+
+
 def test_reset_returns_an_effect_to_its_generated_settings(
     client: TestClient, project: Json
 ) -> None:

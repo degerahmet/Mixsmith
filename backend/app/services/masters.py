@@ -520,6 +520,21 @@ def _generate(
     )
 
 
+def _kept_targets(
+    project: Project, item: MasteringSession, draft: MasteringSession
+) -> MasteringTargets:
+    """The current targets, except those that the change from ``item`` to ``draft`` moves.
+
+    A target set by hand survives unrelated edits: warmth does not touch the loudness
+    target, but the loudness control and a profile with another loudness do.
+    """
+    old = _generate(project, item, None).targets.model_dump()
+    new = _generate(project, draft, None).targets.model_dump()
+    current = config_of(item).targets.model_dump()
+    moved = {key: value for key, value in new.items() if value != old[key]}
+    return MasteringTargets.model_validate({**current, **moved})
+
+
 def as_profile(item: MasteringSession, name: str, description: str) -> MasteringProfile:
     """The session's profile with its controls and targets mixed in, under a new name."""
     profile = mastering.apply_controls(
@@ -615,6 +630,8 @@ def generate(
     ):
         raise MasteringError("The reference match profile needs a reference track")
     draft = MasteringSession(**{**before, **changes}, source_analysis=item.source_analysis)
+    if targets is None:
+        targets = _kept_targets(project, item, draft)
     changes["config"] = _generate(project, draft, targets).model_dump(mode="json")
     return _save(db, item, changes, expected_revision)
 
@@ -839,7 +856,7 @@ def create_alternatives(
     for name in names:
         draft = MasteringSession(**_snapshot(item), source_analysis=item.source_analysis)
         draft.profile = _profile(name).model_dump(mode="json")
-        configs.append((name, _generate(project, draft, None)))
+        configs.append((name, _generate(project, draft, _kept_targets(project, item, draft))))
     waiting = sum(1 for c in item.candidates if c.status in _ACTIVE)
     if waiting + len(configs) > MAX_ACTIVE_CANDIDATES:
         raise MasteringConflictError("Too many candidates are waiting. Let them finish first.")

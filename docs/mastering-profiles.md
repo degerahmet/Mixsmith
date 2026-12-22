@@ -17,7 +17,9 @@ on what was measured in your audio. No loudness value is "correct" for every son
 | Custom | Your settings | -14 LUFS | 4 dB | Starts neutral |
 
 A master started from the page begins with the loudness and peak ceiling in the project's
-settings. Targets stay as you set them when you change the profile.
+settings. A target you set by hand stays
+until you change something that sets it too: Warmth never touches the loudness target, while the
+Loudness control, or a profile with a different loudness, replaces it.
 
 ## Sound controls
 
@@ -34,7 +36,6 @@ Each control runs from -100 to +100, with 0 leaving the profile alone.
 | Dynamics | Less compression, 2 dB less limiting |
 
 Tone values are multiplied by **Intensity** and limited by the profile's largest EQ move.
-An explicit loudness target or limiting value in Targets wins over the Loudness control.
 
 ## Your own profiles
 

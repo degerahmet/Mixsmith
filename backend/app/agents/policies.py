@@ -233,6 +233,16 @@ def changes_session(name: str, *, read_only: bool) -> bool:
     return not read_only and name not in PREVIEW_TOOLS | OUTPUT_TOOLS | MASTERING_TOOLS
 
 
+def needs_change_request(name: str, *, read_only: bool) -> bool:
+    """True for tools offered only when the message asks for a change.
+
+    Wider than ``changes_session``: mastering settings are not part of the mix's revision,
+    but changing them still needs the user to ask.
+    """
+    exempt = PREVIEW_TOOLS | OUTPUT_TOOLS | {"cancel_mastering_job"}
+    return not read_only and name not in exempt
+
+
 def needs_approval(approval_mode: ApprovalMode, risk: ToolRisk, *, export_requested: bool) -> bool:
     """Whether a step of this risk waits for the user under the approval mode.
 

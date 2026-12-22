@@ -30,9 +30,11 @@ skills.
 - Creating a session, rendering, and exporting run as jobs. The assistant follows its job, and
   stopping the message cancels it.
 - Results are short numbers and sentences. Audio and file contents are never returned.
+- Tools that change mastering settings are offered only when the message asks for a change. A
+  question such as "what would you change?" gets reading tools only.
 - Export is offered only when the message asks for it.
 - Passing checks is not a judgment of the sound. The assistant reports measurements and asks
   you to listen.
 
 Edits through the assistant are ordinary settings changes: they appear in the Chain tab and
-can be undone there.
+can be undone there. They do not appear in the before/after card, which covers mix changes.
