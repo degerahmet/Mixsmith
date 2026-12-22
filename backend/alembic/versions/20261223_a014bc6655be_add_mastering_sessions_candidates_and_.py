@@ -1,7 +1,7 @@
 """add mastering sessions candidates and exports
 
 Revision ID: a014bc6655be
-Revises: 4caef54d2d18
+Revises: 24120570dff1
 Create Date: 2026-12-23 01:17:11.613858
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "a014bc6655be"
-down_revision: str | None = "4caef54d2d18"
+down_revision: str | None = "24120570dff1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
