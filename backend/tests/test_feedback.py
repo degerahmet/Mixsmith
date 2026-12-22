@@ -4,9 +4,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from app.models import Project
-from app.schemas.assistant import Conversation, ConversationMessage
-from app.services import assistant, jobs, preferences
+from app.models import AgentConversation, AgentMessage, Project
+from app.services import conversations, jobs, preferences
 from tests.agent_helpers import plan_answer, run
 from tests.conftest import TestingSession
 
@@ -19,26 +18,28 @@ def new_project(client: TestClient, name: str, **settings: Any) -> dict[str, Any
 
 
 def add_reply(project_id: str, reply_id: str = "reply-1") -> str:
-    """A finished conversation on disk, without running a model."""
-    now = assistant._now()
-    conversation = Conversation(
-        id="a" * 32,
-        project_id=project_id,
-        provider="ollama",
-        model="m",
-        title="Mix",
-        created_at=now,
-        updated_at=now,
-        messages=[
-            ConversationMessage(id="q-1", role="user", content="hi", created_at=now),
-            ConversationMessage(id=reply_id, role="assistant", content="hello", created_at=now),
-        ],
-    )
+    """A finished reply, without running a model."""
+    conversation_id = project_id.replace("-", "")[:32]
     with TestingSession() as db:
-        project = db.get(Project, project_id)
-        assert project is not None
-        assistant.save(project, conversation)
-    return conversation.id
+        conversation = db.get(AgentConversation, conversation_id)
+        if conversation is None:
+            conversation = AgentConversation(
+                id=conversation_id, project_id=project_id, provider="ollama", title="Mix"
+            )
+            db.add(conversation)
+            db.flush()
+        if db.get(AgentMessage, reply_id) is None:
+            db.add(
+                AgentMessage(
+                    id=reply_id,
+                    conversation_id=conversation.id,
+                    position=conversations.next_position(db, conversation.id),
+                    role="assistant",
+                    content="hello",
+                )
+            )
+        db.commit()
+        return conversation.id
 
 
 def rate(client: TestClient, project_id: str, reply: str, *wishes: str, **extra: Any) -> None:

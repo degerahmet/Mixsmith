@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.agents.base import CancelToken
 from app.agents.policies import HEAVY_TOOLS, MAX_GAIN_CHANGE_DB, SAFE_RANGES, changes_session
 from app.agents.resources import ResourceManager, ResourceUnavailableError
+from app.services import history
 from app.tools.registry import ProjectScope, ToolContext, ToolRegistry, ToolSpec
 
 MAX_ATTEMPTS = 3
@@ -86,12 +87,15 @@ class Toolbox:
         resources: ResourceManager | None = None,
         cancel: CancelToken | None = None,
         deadline: float | None = None,
+        run_id: str | None = None,
+        explanation: str | None = None,
     ) -> None:
-        names = None if allowed is None else set(allowed)
-        self.registry = (
-            registry if names is None else registry.subset(lambda spec: spec.name in names)
-        )
         self._full = registry
+        # Most important first; the context manager drops from the end.
+        self.ordered = tuple(registry.names() if allowed is None else allowed)
+        self.registry = registry
+        if allowed is not None:
+            self.restrict(self.ordered)
         self.context = ToolContext(
             session_factory=session_factory, scope=ProjectScope.only(project_id)
         )
@@ -102,12 +106,19 @@ class Toolbox:
         self.resources = resources
         self.cancel = cancel or CancelToken()
         self.deadline = deadline
+        # For the version history: which run made a change, and what the user asked for.
+        self._origin = {"execution_id": run_id, "explanation": explanation}
         self.calls = 0
         self._failed: dict[str, int] = {}
         self._reads: dict[tuple[str, int | None], int] = {}
         self._added: set[str] = set()
         # MCP clients may send calls in parallel; changes must stay in order.
         self._lock = threading.RLock()
+
+    def restrict(self, names: Iterable[str]) -> None:
+        """Offer only these of the run's tools from now on."""
+        wanted = set(names) & set(self.ordered)
+        self.registry = self._full.subset(lambda spec: spec.name in wanted)
 
     def names(self) -> set[str]:
         return set(self.registry.names())
@@ -120,6 +131,12 @@ class Toolbox:
         return self.max_calls is not None and self.calls >= self.max_calls
 
     # Calls
+
+    def refuse(self, code: str, message: str) -> Json:
+        """Count a call that cannot even be run (unreadable arguments), so a model cannot
+        loop on them past the limit."""
+        self.calls += 1
+        return failure(code, message)
 
     def prepare(self, name: str, arguments: Mapping[str, Any] | None) -> Json:
         """The arguments with the fields the model may leave out filled in."""
@@ -163,7 +180,8 @@ class Toolbox:
             refused = self._refuse(name, args)
             if refused is not None:
                 return refused
-            result = self._run(name, args)
+            with history.source(**self._origin):
+                result = self._run(name, args)
             self._remember(name, args, result)
             return result
 

@@ -3,9 +3,9 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import AudioSession, Feedback, Project, Render, SessionRevision
+from app.models import AgentMessage, AudioSession, Feedback, Project, Render, SessionRevision
 from app.schemas.feedback import FeedbackWrite, TargetType
-from app.services import assistant
+from app.services import conversations
 
 
 class FeedbackTargetError(LookupError):
@@ -30,12 +30,21 @@ def _context(
         if payload.conversation_id is None:
             raise FeedbackTargetError("Give the conversation the reply belongs to")
         try:
-            conversation = assistant.load(project, payload.conversation_id)
-        except assistant.ConversationNotFoundError as exc:
+            conversation = conversations.get(db, project, payload.conversation_id)
+        except conversations.ConversationNotFoundError as exc:
             raise FeedbackTargetError("Conversation not found") from exc
-        if not any(m.id == target_id and m.role == "assistant" for m in conversation.messages):
+        message = db.get(AgentMessage, target_id)
+        if (
+            message is None
+            or message.conversation_id != conversation.id
+            or message.role != "assistant"
+        ):
             raise FeedbackTargetError("Reply not found")
-        return {"conversation_id": conversation.id, "revision_id": None, "execution_id": None}
+        return {
+            "conversation_id": conversation.id,
+            "revision_id": None,
+            "execution_id": message.run_id,
+        }
     if target_type == "render":
         render = db.scalar(
             select(Render)

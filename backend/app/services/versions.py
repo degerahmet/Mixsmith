@@ -15,7 +15,10 @@ from sqlalchemy.orm import Session
 from app.audio.effects import dump_chain, parse_chain
 from app.db.types import utcnow
 from app.models import (
+    AgentConversation,
     AgentExecution,
+    AgentMessage,
+    AgentRun,
     AudioSession,
     Feedback,
     Project,
@@ -33,7 +36,7 @@ from app.schemas.revision import (
     RevisionPreview,
     RevisionRead,
 )
-from app.services import assistant, history, renders, sessions, tracks, workspace
+from app.services import history, renders, sessions, tracks, workspace
 
 # Integrated loudness under this is silence with noise; matching to it means nothing.
 SILENCE_LUFS = -69.0
@@ -314,10 +317,13 @@ def render_preview(
 def _mentioned_text(db: Session, project: Project) -> str:
     """Everything in which a render id may appear: conversations and agent results."""
     parts: list[str] = []
-    folder = workspace.workspace_path(project) / assistant.FOLDER
-    if folder.is_dir():
-        for path in folder.glob("*.json"):
-            parts.append(path.read_text(encoding="utf-8", errors="replace"))
+    parts += db.scalars(
+        select(AgentMessage.content)
+        .join(AgentConversation)
+        .where(AgentConversation.project_id == project.id)
+    )
+    for preview in db.scalars(select(AgentRun.preview).where(AgentRun.project_id == project.id)):
+        parts.append(f"{preview}")
     for result, steps in db.execute(
         select(AgentExecution.result, AgentExecution.steps).where(
             AgentExecution.project_id == project.id

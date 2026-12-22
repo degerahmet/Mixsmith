@@ -36,7 +36,8 @@ def redact(value: Any, depth: int = 0) -> Any:
         out: dict[str, Any] = {}
         for key, item in list(value.items())[:MAX_ITEMS]:
             name = str(key)
-            if any(s in name.lower() for s in SECRET_KEYS):
+            # Numbers are counts ("output_tokens"), not secrets.
+            if any(s in name.lower() for s in SECRET_KEYS) and not isinstance(item, int | float):
                 out[name] = "[redacted]"
             else:
                 out[name] = redact(item, depth + 1)

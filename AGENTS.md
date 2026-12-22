@@ -11,8 +11,9 @@ A local-first, open-source AI mixing and mastering studio. Musicians import audi
 - **Local first.** Audio, projects, and renders stay on the user's machine. No cloud storage, telemetry, or hosted services.
 - **No accounts in the studio.** Project endpoints need no login. Do not add authentication requirements, subscriptions, or paywalls.
 - **No new infrastructure.** No Redis, Celery, message queues, Postgres servers, or microservices. One FastAPI process, one SQLite file, one React app. For long-running audio jobs, start with FastAPI background tasks or a thread or process pool inside the backend.
-- **Assistants never get raw audio.** Ollama must be on localhost. Codex (cloud) runs only after the user allows it in Settings, in a read-only sandbox with its shell off, in an empty scratch folder, with only the Mixsmith MCP server scoped to one project. Never add `--dangerously-*` flags or `danger-full-access`. See [docs/assistants.md](docs/assistants.md).
-- **Models only plan; Mixsmith executes.** The agent orchestrator asks Ollama or Codex for a JSON plan, validates it, and runs it with its own deterministic executor over the tool registry. Never let a model change a session directly, never skip plan validation or approval, and never escalate to Codex outside auto mode or without consent. Do not add LangChain, LangGraph, CrewAI, AutoGen, Redis, or Celery. See [docs/agents.md](docs/agents.md).
+- **Assistants never get raw audio.** Ollama must be on localhost. Codex (cloud) runs only after the user allows it in Settings, in a read-only sandbox with its shell off, in a scratch folder that holds only a copy of our skills, with only the Mixsmith MCP server scoped to one project. Never add `--dangerously-*` flags or `danger-full-access`. See [docs/assistants.md](docs/assistants.md).
+- **Models ask; Mixsmith executes.** There is one conversational agent. Its model only reaches the session through `Toolbox` (tools chosen per message, one project, call limit, safe ranges, current revision), and every change is snapshotted, rendered before and after, measured, and left for the user to keep or undo. Never let a model change a session another way, never offer change tools for a message that did not ask for a change, and never switch from Ollama to Codex on your own or use Codex without consent. The orchestrator (`/agent/executions`) is stricter: models only return a JSON plan; never skip its validation or approval. Do not add LangChain, LangGraph, CrewAI, AutoGen, Redis, or Celery. See [docs/agent-architecture.md](docs/agent-architecture.md) and [docs/agents.md](docs/agents.md).
+- **Never claim a model heard anything.** It sees measurements. Passing checks is not "sounds better"; the user decides by listening.
 - **Originals are never modified.** Processing reads from `originals/` and writes to `previews/` or `exports/`.
 
 ## Architecture
@@ -28,11 +29,13 @@ backend/   FastAPI + SQLAlchemy 2 + Alembic + Pydantic v2, SQLite
     tools/      Typed tool registry (Pydantic in/out) over services: used by MCP and Ollama
     mcp/        FastMCP stdio server wrapping the registry (`mixsmith-mcp`, `python -m app.mcp`)
     agents/     AI assistant providers behind `AgentProvider`: Codex CLI (cloud) and Ollama (local),
+                the conversational runtime (intents, skills, context, toolbox, runs, events),
                 and the agent orchestrator (classify, route, plan, validate, execute, evaluate)
     models/     SQLAlchemy models (import every model in models/__init__.py)
     schemas/    Pydantic request/response models
     core/       Settings (config.py), dependencies, error handlers
     db/         Engine/session (SQLite pragmas), Base, custom column types
+  skills/       Audio engineering skills for the assistant (one SKILL.md per folder)
   alembic/      Migrations (batch mode, so they work on SQLite)
   tests/        Pytest, run against a throwaway SQLite data folder
 ```
@@ -67,6 +70,7 @@ DATA_DIR/
 - `AudioSession.revision` is bumped by every change to the session, its tracks, or its master bus (`app.services.sessions.bump_revision`, a conditional `UPDATE`). Services that change a session take an optional `expected_revision`. MCP tools always pass one and get a conflict if the revision is stale. New write paths must bump the revision in the same transaction as the change.
 - `Render`: an offline mixdown (`preview` to `previews/`, `export` to `exports/`) with status (`queued`, `running`, `done`, `failed`), output options, a `mix` snapshot of every setting used, and an `analysis` of the written file.
 - `AgentExecution`: one agent request run by the orchestrator: mode, approval mode, state (`pending` … `completed`, `failed`, `cancelled`), classification, routing decisions, plans, validation reports, step results, evaluation, result or error, counters, base and output revisions, and a `snapshot` of the mixer settings for revert. `AgentExecutionEvent` holds its numbered events.
+- `AgentConversation`, `AgentMessage`, `AgentRun` (one per message: state, changes, snapshot, preview, decision), `AgentRunEvent` (numbered events), and `AgentPreference` (proposed until the user confirms it) belong to the assistant. Use them through `app.services.conversations`.
 - `User` and `Item` come from the original starter kit (optional JWT auth plus an example resource). The studio does not use them. Do not make studio features depend on them.
 
 ### API
@@ -90,8 +94,11 @@ DATA_DIR/
 | `GET/DELETE /api/projects/{id}/renders/{rid}`, `GET .../file` | Render status and analysis, delete, download |
 | `GET /api/audio/capabilities` | Supported formats and effects, FFmpeg availability |
 | `GET /api/assistant`, `GET .../providers/{p}/models`, `GET/PATCH /api/assistant/config` | Assistant providers (availability, local or cloud), models, and machine-wide settings (`DATA_DIR/assistant.json`) |
-| `GET/POST /api/projects/{id}/assistant/conversations`, `GET/DELETE .../{cid}` | Assistant conversations, saved in `session/assistant/<cid>.json` |
-| `POST .../conversations/{cid}/messages`, `POST .../{cid}/cancel` | Send a message (reply streamed as NDJSON events), stop it |
+| `GET /api/assistant/skills` | The assistant's skills |
+| `GET/POST /api/projects/{id}/assistant/conversations`, `GET/PATCH/DELETE .../{cid}`, `GET .../{cid}/tools` | Assistant conversations, their messages, and tool history |
+| `POST .../conversations/{cid}/messages`, `POST .../{cid}/cancel` | Send a message (202 with a run), stop it |
+| `GET .../{cid}/runs/{rid}`, `/events` (SSE), `POST .../accept`, `/reject`, `/cancel` | Follow a run, keep or undo its changes |
+| `GET /api/projects/{id}/assistant/preferences`, `POST .../{pid}/confirm`, `DELETE .../{pid}` | Remembered preferences |
 | `GET/POST /api/projects/{id}/agent/executions` | Agent execution history, or start one (202, runs in the background) |
 | `GET .../executions/{eid}`, `/plan`, `/routing`, `/events?after=&wait=` | State and result, plans, routing decisions, numbered events (long poll) |
 | `POST .../executions/{eid}/approve`, `/reject`, `/cancel`, `/revert` | Decide on a waiting plan, stop, undo the execution's changes |
@@ -102,7 +109,7 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 ### Frontend routes
 
 - `/projects`: create, open, rename, and delete projects
-- `/studio/:projectId`: the studio for one project: multitrack waveforms (WaveSurfer.js), Web Audio playback with live gain, pan, mute, solo and real meters (effects are heard only in renders), mixer, track and mix analysis, renders and export, rule-based suggestions, and the assistant chat (streamed replies, tool calls, stop). Studio components live in `src/components/studio/`, playback in `src/audio/`.
+- `/studio/:projectId`: the studio for one project: multitrack waveforms (WaveSurfer.js), Web Audio playback with live gain, pan, mute, solo and real meters (effects are heard only in renders), mixer, track and mix analysis, renders and export, rule-based suggestions, and the assistant (streamed runs, tool cards, `@` track mentions, before/after review card), also as full-page Agent Only. Studio components live in `src/components/studio/`, playback in `src/audio/`.
 - `/settings`: appearance (theme, reduce motion), app version, data locations, and AI assistant providers (status, local or cloud, Codex consent, Ollama model and limits)
 - `/design`: design system playground, development builds only
 
@@ -151,6 +158,7 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 ### Tests
 
 - Every endpoint gets tests in `backend/tests/`. `conftest.py` sets `DATA_DIR` and `DATABASE_URL` to a temporary folder **before** importing the app, empties tables, and deletes workspaces after each test.
+- Frontend tests (Vitest, Testing Library) sit next to the code. `src/test/fakeBackend.ts` answers the API in memory; models are always scripted.
 - Test the files on disk too (folders created, `project.json` written, trash), not just the JSON response.
 
 ## Development
@@ -179,7 +187,7 @@ Before you finish a change, run what CI runs:
 
 ```bash
 cd backend && ruff check . && ruff format --check . && mypy app && alembic upgrade head && alembic check && pytest
-cd frontend && npm run lint && npm run format:check && npm run typecheck && npm run build
+cd frontend && npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
 ```
 
 Point `DATA_DIR` at a temporary folder when you run migrations or try things by hand, so real projects are untouched.
@@ -191,4 +199,4 @@ Point `DATA_DIR` at a temporary folder when you run migrations or try things by 
 3. ~~AI assistants: Codex CLI and Ollama adapters behind one interface, chosen by `settings.ai_provider`.~~ Done: `app/agents`, see [docs/assistants.md](docs/assistants.md).
 4. ~~MCP server exposing `app/services` operations as tools.~~ Done: `app/tools` + `app/mcp`, see [docs/mcp/README.md](docs/mcp/README.md).
 5. ~~Hybrid agent orchestration: routed Ollama and Codex planning, validated plans, deterministic execution, approval, revert.~~ Done: `app/agents/orchestrator.py`, see [docs/agents.md](docs/agents.md).
-6. Phase 7: SSE event stream, the agent panel in the studio, and validation of the hardware profiles on a Mac mini M2 with 8 GB.
+6. ~~Conversational audio engineering agent: skills, context budgets, SSE runs, before/after review.~~ Done: `app/agents/runtime.py`, see [docs/agent-architecture.md](docs/agent-architecture.md). Still open: measuring real local models on a Mac mini M2 with 8 GB.

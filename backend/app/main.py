@@ -34,7 +34,8 @@ TAGS = [
     {
         "name": "assistant",
         "description": "AI assistants (OpenAI Codex CLI in the cloud, Ollama on this machine), "
-        "their settings, and per-project conversations streamed as NDJSON.",
+        "their settings, and per-project conversations. A message starts a run, "
+        "which can be followed as server-sent events.",
     },
     {
         "name": "agent",
@@ -53,6 +54,7 @@ TAGS = [
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # Imported here so the orchestrator (threads, providers) is built only by a running server.
     from app.agents.orchestrator import get_orchestrator
+    from app.agents.runtime import get_runtime
 
     orchestrator = get_orchestrator()
     try:
@@ -61,7 +63,15 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             logger.warning("Marked %d interrupted agent execution(s) as failed", interrupted)
     except Exception:
         logger.exception("Could not check for interrupted agent executions")
+    runtime = get_runtime()
+    try:
+        interrupted = runtime.recover()
+        if interrupted:
+            logger.warning("Marked %d interrupted assistant run(s) as failed", interrupted)
+    except Exception:
+        logger.exception("Could not check for interrupted assistant runs")
     yield
+    runtime.shutdown()
     orchestrator.shutdown()
 
 

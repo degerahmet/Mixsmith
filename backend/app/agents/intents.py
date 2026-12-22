@@ -79,6 +79,8 @@ CHANGE_WORDS = re.compile(
     r"improve|change|adjust|dial|filter|high-?pass|low-?pass)\b"
 )
 
+MIX_NOUN = re.compile(r"\b(?:the|my|this|a|final|current) (?:mix|master)\b")
+
 # Turkish stems and the English words they stand for in the rules above.
 TURKISH: tuple[tuple[str, str], ...] = (
     (r"\bvokal\w*", "vocal"),
@@ -174,7 +176,9 @@ def detect(
     follow_up = follow_up and not DECLINE.search(text)
     question = bool(QUESTION.search(text)) or bool(ADVICE.search(text))
     question = question or bool(EXPLAIN.search(text))
-    asks_for_change = bool(CHANGE_WORDS.search(text) or ACTION.search(text))
+    # "Export the mix": here "mix" names the audio, it does not ask for mixing.
+    verbs = MIX_NOUN.sub(" ", text)
+    asks_for_change = bool(CHANGE_WORDS.search(verbs) or ACTION.search(verbs))
     wants_change = asks_for_change and (not question or bool(REQUEST.search(text)))
     if ADVICE.search(text) or NO_CHANGES.search(text):
         wants_change = False
@@ -182,7 +186,7 @@ def detect(
 
     vocal = bool(VOCAL.search(text))
     mastering = bool(MASTERING.search(text))
-    mixing = bool(MIXING.search(text))
+    mixing = bool(MIXING.search(verbs))
     if REVISION.search(text):
         found.append("revision_management")
     if EXPORT.search(text):

@@ -9,10 +9,10 @@ names, settings, measurements) leave this machine. Raw audio does not:
 
 - The only tools Codex gets are Mixsmith's MCP server, scoped with ``--project`` to the
   one project in the conversation. No studio tool returns audio data.
-- Codex runs in an empty scratch folder under ``DATA_DIR/assistant/codex/``, never in a
-  project workspace, with the read-only sandbox and approval policy ``never`` (sandbox
-  denials are not escalated). Its shell, web search, browser, computer use, image, and
-  plugin tools are switched off, so it cannot read files itself.
+- Codex runs in a scratch folder under ``DATA_DIR/assistant/codex/`` that holds only a copy
+  of our skills, never in a project workspace, with the read-only sandbox and approval
+  policy ``never`` (sandbox denials are not escalated). Its shell, web search, browser,
+  computer use, image, and plugin tools are switched off, so it cannot read files itself.
 - ``--ignore-user-config`` keeps the user's own MCP servers and plugins out of the run.
 
 Mixsmith detects what the installed CLI supports (``--help`` output and ``codex features
@@ -62,7 +62,9 @@ from app.agents.base import (
     Usage,
 )
 from app.agents.config import AssistantConfig
-from app.agents.prompts import preference_line, system_prompt
+from app.agents.prompts import system_prompt
+from app.agents.skills import get_skills
+from app.agents.toolbox import Toolbox
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -330,12 +332,21 @@ def mcp_server_env() -> dict[str, str]:
     return env
 
 
-def config_overrides(project_id: str, *, read_only_tools: bool = False) -> list[tuple[str, Any]]:
+def config_overrides(
+    project_id: str, *, read_only_tools: bool = False, toolbox: "Toolbox | None" = None
+) -> list[tuple[str, Any]]:
     prefix = f"mcp_servers.{MCP_SERVER_NAME}"
     server_args = ["-m", "app.mcp", "--project", project_id]
     if read_only_tools:
         # Agent planning: Codex may look, never change. Changes run in Mixsmith's executor.
         server_args.append("--read-only")
+    if toolbox is not None:
+        # The same guard rails as local tool calls, enforced inside the MCP server.
+        server_args += ["--tools", ",".join(sorted(toolbox.names()))]
+        if toolbox.max_calls is not None:
+            server_args += ["--max-calls", str(max(0, toolbox.max_calls - toolbox.calls))]
+        if toolbox.session_id is not None:
+            server_args += ["--session", str(toolbox.session_id)]
     return [
         ("sandbox_mode", "read-only"),
         ("approval_policy", "never"),
@@ -376,7 +387,9 @@ def build_command(
         args.append("--ignore-user-config")
     if not resume:
         args += ["--sandbox", "read-only"]
-    for key, value in config_overrides(turn.project_id, read_only_tools=read_only_tools):
+    for key, value in config_overrides(
+        turn.project_id, read_only_tools=read_only_tools, toolbox=turn.toolbox
+    ):
         args += ["-c", f"{key}={toml_value(value)}"]
     if output_schema is not None and "--output-schema" in flags:
         args += ["--output-schema", str(output_schema)]
@@ -399,15 +412,14 @@ def build_command(
 
 
 def compose_prompt(turn: AgentTurn, resuming: bool) -> str:
+    context = [turn.context] if turn.context else []
     if resuming:
-        # The profile may have changed since the thread started, so state it again.
-        if turn.preferences:
-            return f"{preference_line(turn.preferences)}\n\n{turn.prompt}"
-        return turn.prompt
-    parts = [system_prompt(turn.project_id, tools=True, preferences=turn.preferences)]
+        # The thread has the core instructions; skills and project state are new each time.
+        return "\n\n".join([*context, f"User request:\n{turn.prompt}"]) if context else turn.prompt
+    parts = [turn.instructions or system_prompt(turn.project_id, tools=True), *context]
     if turn.history:
         # The CLI cannot resume this conversation, so replay it as text.
-        transcript = "\n".join(f"{m.role.upper()}: {m.content}" for m in turn.history[-20:])
+        transcript = "\n".join(f"{m.role.upper()}: {m.content}" for m in turn.history)
         parts.append(f"Conversation so far:\n{transcript}")
     parts.append(f"User request:\n{turn.prompt}")
     return "\n\n".join(parts)
@@ -769,6 +781,9 @@ class CodexProvider(AgentProvider):
         command = build_command(probe_result, turn)
         workdir = settings.data_dir / "assistant" / "codex" / (turn.conversation_id or "scratch")
         workdir.mkdir(parents=True, exist_ok=True)
+        # Codex discovers skills in .agents/skills of its working folder. Its shell is off,
+        # so it cannot open the files; the relevant ones are in the prompt as well.
+        get_skills().install_for_codex(workdir)
         model = turn.model or turn.config.codex.model
         yield from self._stream(
             command, compose_prompt(turn, resuming), workdir, model, turn, cancel

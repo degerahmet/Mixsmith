@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { errorMessage } from "../api/client";
-import type { Preference, PreferenceScope, SoundDimension } from "../api/types";
+import type { SoundPreference, PreferenceScope, SoundDimension } from "../api/types";
 import { useSoundProfile, useSoundProfileActions } from "../hooks/useFeedback";
 import { DIMENSIONS, dimensionLabel } from "./assistant/feedback";
 import { ErrorMessage, Loading } from "./Status";
@@ -31,7 +31,7 @@ function scopeLabel(item: {
   return "All projects";
 }
 
-function AddPreference({ existing }: { existing: Preference[] }) {
+function AddPreference({ existing }: { existing: SoundPreference[] }) {
   const { save } = useSoundProfileActions();
   const [dimension, setDimension] = useState<SoundDimension>("vocal_presence");
   const [amount, setAmount] = useState(1);

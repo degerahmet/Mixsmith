@@ -4,7 +4,7 @@
  */
 import { formatDb, formatPan } from "../../audio/format";
 import type { AssistantAttachment } from "../../hooks/useAssistant";
-import type { ProviderId, Render, Track, ToolCallRecord } from "../../api/types";
+import type { ProviderId, Render, RunState, Track, ToolCallRecord } from "../../api/types";
 import type { IconName } from "../ui/Icon";
 
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
@@ -19,6 +19,29 @@ export function renderLabel(render: Render): string {
     minute: "2-digit",
   });
   return `${render.kind === "export" ? "Export" : "Preview"} · ${time}`;
+}
+
+// Run states
+
+const STATE_LABELS: Record<RunState, string> = {
+  preparing_context: "Reading the project...",
+  analyzing: "Measuring the audio...",
+  planning: "Thinking...",
+  executing_tool: "Changing the mix...",
+  rendering: "Rendering a preview...",
+  evaluating: "Comparing before and after...",
+  awaiting_review: "Ready for you to listen",
+  completed: "Done",
+  cancelled: "Stopped",
+  failed: "Failed",
+};
+
+/** What the assistant is doing now. Renders report elapsed time, not a percentage. */
+export function stateLabel(state: RunState, renderSeconds: number | null = null): string {
+  const label = STATE_LABELS[state];
+  return state === "rendering" && renderSeconds !== null && renderSeconds >= 2
+    ? `${label} ${Math.round(renderSeconds)} s`
+    : label;
 }
 
 // Tool calls
@@ -106,14 +129,18 @@ function sourceName(source: unknown, trackName: (id: number) => string): string 
   }
 }
 
-const HIDDEN_ARGS = new Set(["project_id"]);
+const HIDDEN_ARGS = new Set(["project_id", "expected_revision"]);
+
+const EFFECT_TOOLS = new Set(["update_effect", "remove_effect"]);
 
 export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
   const args = call.arguments;
   const name = toolBaseName(call.name);
   const trackName = (id: number) => tracks.find((t) => t.id === id)?.name ?? `track ${id}`;
   const trackIds = targetTrackIds(args);
-  const master = args.session_id !== undefined && args.track_id === undefined;
+  // Effect tools without a track work on the master bus.
+  const master =
+    args.track_id === undefined && (name.startsWith("apply_") || EFFECT_TOOLS.has(name));
   const details = Object.entries(args)
     .filter(([key]) => !HIDDEN_ARGS.has(key))
     .map(([key, value]) => ({
@@ -170,6 +197,14 @@ export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
       return view(`Added a limiter${where}`, "gauge");
     case "apply_reverb":
       return view(`Added reverb${where}`, "sparkles");
+    case "apply_highpass":
+      return view(`Added a high-pass filter${where}`, "sliders");
+    case "apply_lowpass":
+      return view(`Added a low-pass filter${where}`, "sliders");
+    case "apply_saturation":
+      return view(`Added saturation${where}`, "waves");
+    case "get_track_details":
+      return view("Read a track's settings", "layers");
     case "update_effect": {
       const index = num(args.index);
       const changes = isRecord(args.changes) ? readable(args.changes) : "";
@@ -233,14 +268,13 @@ export function candidateRenderIds(call: ToolCallRecord): string[] {
 
 const CONTEXT_LINE = /^\[(Tracks|Renders): (.*)\]$/;
 
-/** The text added after a message so the assistant knows which items the user means. */
+/**
+ * The text added after a message so the assistant knows which renders the user means.
+ * Tracks are sent as ids next to the message (older messages carry them as text).
+ */
 export function contextLines(attachments: AssistantAttachment[]): string {
-  const tracks = attachments.filter((a) => a.kind === "track");
   const renders = attachments.filter((a) => a.kind === "render");
   const lines: string[] = [];
-  if (tracks.length > 0) {
-    lines.push(`[Tracks: ${tracks.map((t) => `${t.name} (id ${t.id})`).join(", ")}]`);
-  }
   if (renders.length > 0) {
     lines.push(`[Renders: ${renders.map((r) => `${r.name} (id ${r.id})`).join(", ")}]`);
   }
@@ -311,4 +345,12 @@ export function splitMentions(text: string, tracks: Track[]): TextPart[] {
   }
   if (last < text.length) parts.push({ kind: "text", text: text.slice(last) });
   return parts;
+}
+
+/** The "@name" being typed right before the caret, or null. */
+export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
+  const match = /(?:^|\s)@([^\s@]{0,40})$/u.exec(text.slice(0, caret));
+  if (!match) return null;
+  const query = match[1] ?? "";
+  return { start: caret - query.length - 1, query };
 }

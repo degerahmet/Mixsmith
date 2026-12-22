@@ -1,23 +1,24 @@
 """Ollama as an assistant provider: a Llama (or other) model running on this machine.
 
 Mixsmith talks to the local Ollama service over HTTP (``/api/version``, ``/api/tags``,
-``/api/show``, ``/api/chat``) and runs the tool loop itself, calling the same tool
-registry the MCP server exposes (``app.tools.studio.REGISTRY``), scoped to one project.
+``/api/show``, ``/api/chat``) and runs the tool loop itself. Tools come from the run's
+``Toolbox``: the same registry the MCP server exposes, filtered for the message and scoped
+to one project.
 
 Nothing leaves the machine: ``OllamaConfig.base_url`` only accepts loopback hosts.
 
 Models differ a lot in how well they call tools, so the loop is defensive:
 
-- Bounded: at most ``max_tool_rounds`` model calls with tools and ``max_tool_calls``
+- Bounded: at most ``max_tool_rounds`` model calls with tools and the toolbox's limit of
   tool calls per turn, then one last call without tools for a final answer.
 - Every call is checked before it runs: the tool must exist, the arguments must be a
   JSON object of reasonable size, and the registry validates them against the tool's
-  Pydantic model. Errors go back to the model so it can correct itself; repeated
-  identical calls and runs of invalid calls end the loop.
+  Pydantic model. Errors go back to the model so it can correct itself; runs of refused
+  calls end the loop.
 - A model that writes a tool call as JSON text instead of using the tool-call field gets
   it parsed and validated the same way.
 - A model without tool support (``/api/show`` capabilities, or a 400 from /api/chat)
-  gets a read-only snapshot of the session instead, and is told it cannot change it.
+  gets the project state in its instructions instead, and is told it cannot change it.
 """
 
 import contextlib
@@ -34,8 +35,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
-
-from sqlalchemy.orm import Session
 
 from app.agents.base import (
     AgentError,
@@ -62,6 +61,7 @@ from app.agents.base import (
 )
 from app.agents.config import AssistantConfig, OllamaConfig
 from app.agents.prompts import system_prompt
+from app.agents.toolbox import Toolbox, compact_tool
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +76,6 @@ TOOLS_VERSION = (0, 3, 0)
 
 MAX_ARGUMENT_CHARS = 20_000
 MAX_INVALID_CALLS_IN_A_ROW = 3
-MAX_IDENTICAL_CALLS = 2
 CHARS_PER_TOKEN = 3.5
 PROBE_TIMEOUT = 5.0
 
@@ -198,6 +197,13 @@ class OllamaClient:
                 if model
                 else f"Ollama: {message or 'not found'}",
             )
+        if "system memory" in lower or "out of memory" in lower or "insufficient memory" in lower:
+            return AgentError(
+                "out_of_memory",
+                f"The model {model!r} does not fit in the free memory. Close other apps, lower "
+                "the context limit in Settings, or pick a smaller model.",
+                retryable=True,
+            )
         if "context" in lower and ("length" in lower or "exceed" in lower):
             return AgentError("context_overflow", f"Ollama: {message}")
         return AgentError("provider_error", f"Ollama ({status}): {message or 'request failed'}")
@@ -299,14 +305,9 @@ def parse_text_tool_calls(content: str, tool_names: set[str]) -> list[ToolCall]:
     return calls
 
 
-def check_arguments(call: ToolCall, tool_names: set[str]) -> dict[str, Any] | dict[str, Any]:
+def check_arguments(call: ToolCall) -> dict[str, Any]:
     """Return the arguments as a dict, or raise ``ValueError`` with a message for the model.
     The registry validates them against the tool's schema afterwards."""
-    if call.name not in tool_names:
-        raise ValueError(
-            f"There is no tool named {call.name!r}. "
-            f"Available tools: {', '.join(sorted(tool_names))}"
-        )
     arguments = call.arguments
     if isinstance(arguments, str):
         if len(arguments) > MAX_ARGUMENT_CHARS:
@@ -383,6 +384,14 @@ def compact(messages: list[dict[str, Any]], budget: int) -> None:
         )
 
 
+def _system(turn: AgentTurn, *, tools: bool) -> dict[str, Any]:
+    text = turn.instructions if tools else turn.instructions_without_tools
+    parts = [text or system_prompt(turn.project_id, tools=tools)]
+    if turn.context:
+        parts.append(turn.context)
+    return {"role": "system", "content": "\n\n".join(parts)}
+
+
 # Provider
 
 
@@ -397,34 +406,9 @@ class ChatResult:
 class OllamaProvider(AgentProvider):
     info = INFO
 
-    def __init__(
-        self,
-        registry: Any = None,
-        session_factory: Callable[[], Session] | None = None,
-    ) -> None:
-        # Injected in tests; the real registry and database otherwise.
-        self._registry = registry
-        self._session_factory = session_factory
+    def __init__(self) -> None:
         self._show_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._lock = threading.Lock()
-
-    @property
-    def registry(self) -> Any:
-        if self._registry is None:
-            from app.tools.studio import REGISTRY
-
-            self._registry = REGISTRY
-        return self._registry
-
-    def _context(self, project_id: str) -> Any:
-        from app.tools import ProjectScope, ToolContext
-
-        factory = self._session_factory
-        if factory is None:
-            from app.db.session import SessionLocal
-
-            factory = SessionLocal
-        return ToolContext(session_factory=factory, scope=ProjectScope.only(project_id))
 
     @staticmethod
     def client(config: OllamaConfig) -> OllamaClient:
@@ -660,11 +644,13 @@ class OllamaProvider(AgentProvider):
         capabilities = show.get("capabilities")
         model_tools = "tools" in capabilities if isinstance(capabilities, list) else None
         model_ctx = context_length(show)
-        num_ctx = min(config.context_tokens, model_ctx) if model_ctx else config.context_tokens
+        wanted = turn.num_ctx or config.context_tokens
+        num_ctx = min(wanted, model_ctx) if model_ctx else wanted
         # Keep a quarter of the window for the reply.
         budget = num_ctx - max(512, num_ctx // 4)
         use_tools = (
-            config.tool_calling == "auto"
+            turn.toolbox is not None
+            and config.tool_calling == "auto"
             and model_tools is not False
             and (version is None or version >= TOOLS_VERSION)
         )
@@ -674,41 +660,38 @@ class OllamaProvider(AgentProvider):
             options={"num_ctx": num_ctx, "temperature": config.temperature},
             stream_tools=version is None or version >= STREAM_TOOLS_VERSION,
             budget=budget,
-            tool_result_chars=max(2000, int(budget * CHARS_PER_TOKEN / 3)),
+            tool_result_chars=max(2000, int(budget * CHARS_PER_TOKEN / 4)),
+            slot=turn.inference_slot,
+            keep_alive=turn.keep_alive,
         )
 
         yield SessionStarted(provider="ollama", model=model)
         history = [{"role": m.role, "content": m.content} for m in turn.history]
         user = {"role": "user", "content": turn.prompt}
         try:
-            if use_tools:
+            if use_tools and turn.toolbox is not None:
+                tools = [compact_tool(spec) for spec in turn.toolbox.specs()]
+                state.tool_tokens = int(len(json.dumps(tools)) / CHARS_PER_TOKEN)
                 messages = fit_history(
-                    {
-                        "role": "system",
-                        "content": system_prompt(
-                            turn.project_id, tools=True, preferences=turn.preferences
-                        ),
-                    },
-                    history,
-                    user,
-                    budget,
+                    _system(turn, tools=True), history, user, budget - state.tool_tokens
                 )
                 try:
-                    yield from self._tool_loop(turn, messages, state, cancel)
+                    yield from self._tool_loop(turn, turn.toolbox, tools, messages, state, cancel)
                     return
                 except ToolsUnsupportedError:
+                    state.tool_tokens = 0
                     yield Notice(
                         level="warning",
                         message=f"{model} does not support tool calling. It will see a snapshot "
                         "of the session and cannot change it.",
                     )
-            elif config.tool_calling == "auto":
+            elif turn.toolbox is not None and config.tool_calling == "auto":
                 yield Notice(
                     level="warning",
                     message=f"{model} does not support tool calling. It sees a read-only "
                     "snapshot of the session and can suggest moves, but cannot make them.",
                 )
-            yield from self._snapshot_turn(turn, history, user, state, cancel)
+            yield from self._plain_turn(turn, history, user, state, cancel)
         except AgentError as exc:
             if cancel.cancelled:
                 yield Done(status="cancelled", usage=state.usage())
@@ -716,7 +699,7 @@ class OllamaProvider(AgentProvider):
             yield exc.to_event()
             yield Done(status="failed", usage=state.usage())
 
-    def _snapshot_turn(
+    def _plain_turn(
         self,
         turn: AgentTurn,
         history: list[dict[str, Any]],
@@ -724,14 +707,8 @@ class OllamaProvider(AgentProvider):
         state: "_TurnState",
         cancel: CancelToken,
     ) -> Iterator[AgentEvent]:
-        snapshot = self._snapshot(turn.project_id, state.tool_result_chars)
-        system = {
-            "role": "system",
-            "content": system_prompt(turn.project_id, tools=False, preferences=turn.preferences)
-            + "\n\nCurrent state of the project (JSON):\n"
-            + snapshot,
-        }
-        messages = fit_history(system, history, user, state.budget)
+        """One answer without tools, from the project state in the instructions."""
+        messages = fit_history(_system(turn, tools=False), history, user, state.budget)
         result = yield from self._chat(messages, state, cancel, tools=None)
         if cancel.cancelled:
             yield Done(status="cancelled", usage=state.usage())
@@ -739,42 +716,24 @@ class OllamaProvider(AgentProvider):
         yield AssistantMessage(text=result.content)
         yield Done(status="completed", usage=state.usage())
 
-    def _snapshot(self, project_id: str, limit: int) -> str:
-        ctx = self._context(project_id)
-        projects = self.registry.call("list_projects", {}, ctx)
-        parts: dict[str, Any] = {"projects": projects.get("result")}
-        sessions = []
-        for project in (projects.get("result") or {}).get("projects", []):
-            for session in project.get("sessions", [])[:3]:
-                detail = self.registry.call(
-                    "get_session", {"project_id": project["id"], "session_id": session["id"]}, ctx
-                )
-                if detail.get("ok"):
-                    sessions.append(detail["result"])
-        parts["sessions"] = sessions
-        text = json.dumps(parts, separators=(",", ":"))
-        return text[:limit] + (" ...[shortened]" if len(text) > limit else "")
-
     def _tool_loop(
         self,
         turn: AgentTurn,
+        toolbox: Toolbox,
+        tools: list[dict[str, Any]],
         messages: list[dict[str, Any]],
         state: "_TurnState",
         cancel: CancelToken,
     ) -> Iterator[AgentEvent]:
         config = turn.config.ollama
-        tools = self.registry.ollama_tools()
-        tool_names = {t["function"]["name"] for t in tools}
-        ctx = self._context(turn.project_id)
-        calls_made = 0
+        tool_names = toolbox.names()
         invalid_in_a_row = 0
-        seen: dict[str, int] = {}
 
         for _round in range(config.max_tool_rounds):
             if cancel.cancelled:
                 yield Done(status="cancelled", usage=state.usage())
                 return
-            compact(messages, state.budget)
+            compact(messages, state.budget - state.tool_tokens)
             result = yield from self._chat(
                 messages, state, cancel, tools=tools, tool_names=tool_names
             )
@@ -800,30 +759,36 @@ class OllamaProvider(AgentProvider):
                 if cancel.cancelled:
                     yield Done(status="cancelled", usage=state.usage())
                     return
-                if calls_made >= config.max_tool_calls:
+                if toolbox.exhausted:
                     yield from self._wrap_up(
                         messages,
                         state,
                         cancel,
-                        f"The assistant reached the limit of {config.max_tool_calls} tool calls "
+                        f"The assistant reached the limit of {toolbox.max_calls} tool calls "
                         "for one message.",
                     )
                     return
-                calls_made += 1
-                outcome = self._run_tool(call, tool_names, ctx, seen)
-                arguments = outcome.arguments
+                try:
+                    arguments, problem = check_arguments(call), None
+                except ValueError as exc:
+                    arguments, problem = {}, str(exc)
                 yield ToolCallStarted(call_id=call.call_id, name=call.name, arguments=arguments)
-                ok, summary, code = summarize_result(outcome.result)
+                if problem is None:
+                    outcome = toolbox.call(call.name, arguments)
+                else:
+                    outcome = toolbox.refuse("invalid_arguments", problem)
+                ok, summary, code = summarize_result(outcome)
                 yield ToolCallFinished(
                     call_id=call.call_id, name=call.name, ok=ok, summary=summary, error_code=code
                 )
-                content = json.dumps(outcome.result, separators=(",", ":"))
+                content = json.dumps(outcome, separators=(",", ":"))
                 if len(content) > state.tool_result_chars:
                     content = content[: state.tool_result_chars] + " ...[shortened]"
                 messages.append({"role": "tool", "tool_name": call.name, "content": content})
                 invalid_in_a_row = (
                     invalid_in_a_row + 1
-                    if code in ("invalid_arguments", "unknown_tool", "repeated_call")
+                    if code
+                    in ("invalid_arguments", "unknown_tool", "repeated_call", "duplicate_change")
                     else 0
                 )
                 if invalid_in_a_row >= MAX_INVALID_CALLS_IN_A_ROW:
@@ -867,39 +832,6 @@ class OllamaProvider(AgentProvider):
         yield AssistantMessage(text=result.content)
         yield Done(status="completed", usage=state.usage())
 
-    @dataclass
-    class _Outcome:
-        arguments: dict[str, Any]
-        result: dict[str, Any]
-
-    def _run_tool(
-        self, call: ToolCall, tool_names: set[str], ctx: Any, seen: dict[str, int]
-    ) -> "_Outcome":
-        try:
-            arguments = check_arguments(call, tool_names)
-        except ValueError as exc:
-            code = "unknown_tool" if call.name not in tool_names else "invalid_arguments"
-            return self._Outcome(
-                arguments={}, result={"ok": False, "error": {"code": code, "message": str(exc)}}
-            )
-        signature = f"{call.name}:{json.dumps(arguments, sort_keys=True)}"
-        seen[signature] = seen.get(signature, 0) + 1
-        if seen[signature] > MAX_IDENTICAL_CALLS:
-            return self._Outcome(
-                arguments=arguments,
-                result={
-                    "ok": False,
-                    "error": {
-                        "code": "repeated_call",
-                        "message": "You already made this exact call. Use its result, or "
-                        "answer the user.",
-                    },
-                },
-            )
-        return self._Outcome(
-            arguments=arguments, result=self.registry.call(call.name, arguments, ctx)
-        )
-
     def _chat(
         self,
         messages: list[dict[str, Any]],
@@ -914,30 +846,33 @@ class OllamaProvider(AgentProvider):
             "stream": tools is None or state.stream_tools,
             "options": state.options,
         }
+        if state.keep_alive is not None:
+            body["keep_alive"] = state.keep_alive
         if tools:
             body["tools"] = tools
         result = ChatResult()
         # Hold back text that may be a tool call written as JSON until it is clear.
         held = ""
         holding = bool(tools)
-        for chunk in state.client.stream("/api/chat", body, cancel):
-            message = chunk.get("message") or {}
-            piece = str(message.get("content") or "")
-            result.tool_calls += normalize_tool_calls(message.get("tool_calls"))
-            if piece:
-                result.content += piece
-                if holding:
-                    held += piece
-                    stripped = held.lstrip()
-                    if stripped and not stripped.startswith(("{", "[", "`")):
-                        holding = False
-                        yield TextDelta(text=held)
-                        held = ""
-                else:
-                    yield TextDelta(text=piece)
-            if chunk.get("done"):
-                result.input_tokens = int(chunk.get("prompt_eval_count") or 0)
-                result.output_tokens = int(chunk.get("eval_count") or 0)
+        with state.slot():
+            for chunk in state.client.stream("/api/chat", body, cancel):
+                message = chunk.get("message") or {}
+                piece = str(message.get("content") or "")
+                result.tool_calls += normalize_tool_calls(message.get("tool_calls"))
+                if piece:
+                    result.content += piece
+                    if holding:
+                        held += piece
+                        stripped = held.lstrip()
+                        if stripped and not stripped.startswith(("{", "[", "`")):
+                            holding = False
+                            yield TextDelta(text=held)
+                            held = ""
+                    else:
+                        yield TextDelta(text=piece)
+                if chunk.get("done"):
+                    result.input_tokens = int(chunk.get("prompt_eval_count") or 0)
+                    result.output_tokens = int(chunk.get("eval_count") or 0)
         state.input_tokens += result.input_tokens
         state.output_tokens += result.output_tokens
         if tools and not result.tool_calls and tool_names:
@@ -961,6 +896,10 @@ class _TurnState:
     tool_result_chars: int
     input_tokens: int = 0
     output_tokens: int = 0
+    # Estimated size of the tool definitions, which count against the context too.
+    tool_tokens: int = 0
+    slot: Callable[[], contextlib.AbstractContextManager[None]] = contextlib.nullcontext
+    keep_alive: str | None = None
 
     def usage(self) -> Usage:
         return Usage(input_tokens=self.input_tokens, output_tokens=self.output_tokens)
