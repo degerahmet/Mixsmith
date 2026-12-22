@@ -25,6 +25,7 @@ import {
   type EngineSnapshot,
   type EngineTrack,
   type LoopRange,
+  COMPARISON_GROUP,
   MIX_GROUP,
   PlaybackEngine,
 } from "./engine";
@@ -51,6 +52,19 @@ export type PlaybackVersion =
       url?: string;
     };
 
+/** One finished file in a comparison: the original, a master, or a reference track. */
+export interface ComparisonSide {
+  /** Stable name of this side, reported as the playing version's id. */
+  key: string;
+  label: string;
+  url: string;
+  duration: number;
+  /** Where the file starts on the shared timeline (an excerpt starts later than zero). */
+  offset?: number;
+  /** Listening level for matched loudness, at most 0 dB. Files are never changed. */
+  trimDb?: number;
+}
+
 export interface PlaybackState {
   session: PlaybackSession | null;
   /** The version that is audible. */
@@ -76,6 +90,11 @@ function readVolume(): number {
   return Number.isFinite(stored) && localStorage.getItem(VOLUME_KEY) !== null
     ? Math.min(1, Math.max(0, stored))
     : 1;
+}
+
+function sameVersion(a: PlaybackVersion, b: PlaybackVersion): boolean {
+  if (a.kind === "mix" || b.kind === "mix") return a.kind === b.kind;
+  return a.renderId === b.renderId && a.label === b.label && a.duration === b.duration;
 }
 
 /** Names a version everywhere: engine groups, trims, A/B picks. */
@@ -205,19 +224,28 @@ export class PlaybackController {
   }
 
   private async switchVersion(version: PlaybackVersion) {
-    const previous = this.state.version;
     if (version.kind === "mix" || !this.engine.hasGroup(versionKey(version))) {
       this.loadGroup(version);
     }
-    const activation = this.engine.activate(versionKey(version));
+    await this.activate(versionKey(version), version);
+  }
+
+  /** Make an engine group audible and report it as the playing version. */
+  private async activate(group: string, version: PlaybackVersion) {
+    const previous = this.state.version;
+    const activation = this.engine.activate(group);
     // Paused playback switches at once; running playback waits for the decoded audio.
-    if (this.engine.activeGroup === versionKey(version)) {
-      this.set({ version, pending: null, versionError: null });
+    if (this.engine.activeGroup === group) {
+      if (!sameVersion(previous, version) || this.state.pending || this.state.versionError) {
+        this.set({ version, pending: null, versionError: null });
+      }
     } else {
       this.set({ pending: version, versionError: null });
     }
     const result = await activation;
-    if (result === "active") this.set({ version, pending: null });
+    if (result === "active" && (this.state.pending || !sameVersion(this.state.version, version))) {
+      this.set({ version, pending: null });
+    }
     if (result === "failed") {
       const name = version.kind === "render" ? version.label : "the live mix";
       this.set({
@@ -231,6 +259,50 @@ export class PlaybackController {
   /** Turn versions down while comparing, in dB by version key. Never saved or exported. */
   setTrims(trims: Readonly<Record<string, number>>) {
     this.engine.setTrims(trims);
+  }
+
+  // Comparison files keep one engine channel each, so an id always means the same audio.
+  // Their ids are negative, apart from the track ids of the live mix.
+  private comparisonIds = new Map<string, number>();
+
+  /** Engine channel of a comparison file, for its load state. Undefined before it loads. */
+  comparisonChannel(url: string): number | undefined {
+    return this.comparisonIds.get(url);
+  }
+
+  /**
+   * Load several finished files on one clock and hear one of them. Every side stays
+   * decoded, so switching is a short fade at the same playhead position, never a reload.
+   * `setVersion` leaves the comparison again.
+   */
+  setComparison(sides: ComparisonSide[], activeKey: string) {
+    const active = sides.find((side) => side.key === activeKey);
+    if (!this.state.session || !active) return;
+    const tracks = sides.map((side): EngineTrack => {
+      let id = this.comparisonIds.get(side.url);
+      if (id === undefined) {
+        id = -1 - this.comparisonIds.size;
+        this.comparisonIds.set(side.url, id);
+      }
+      return {
+        id,
+        url: side.url,
+        duration: side.duration,
+        offset: side.offset ?? 0,
+        gainDb: Math.min(0, side.trimDb ?? 0),
+        pan: 0,
+        mute: side.key !== activeKey,
+        solo: false,
+      };
+    });
+    this.engine.setGroup(COMPARISON_GROUP, tracks);
+    const version: PlaybackVersion = {
+      kind: "render",
+      renderId: active.key,
+      label: active.label,
+      duration: active.duration,
+    };
+    void this.activate(COMPARISON_GROUP, version);
   }
 
   setLoop(loop: boolean) {

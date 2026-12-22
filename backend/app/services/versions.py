@@ -21,6 +21,7 @@ from app.models import (
     AgentRun,
     AudioSession,
     Feedback,
+    MasteringSession,
     Project,
     Render,
     SessionRevision,
@@ -338,8 +339,8 @@ def cleanup_previews(
 ) -> CleanupResult:
     """Delete generated previews nothing uses. Exports and originals are never touched.
 
-    A preview is kept when it is the one its version plays, has feedback, is shown in a
-    conversation or agent result, or is still rendering.
+    A preview is kept when it is the one its version plays, has feedback, is the source
+    of a master, is shown in a conversation or agent result, or is still rendering.
     """
     data = load(db, project, session)
     used = {
@@ -351,6 +352,14 @@ def cleanup_previews(
         db.scalars(
             select(Feedback.target_id).where(
                 Feedback.project_id == project.id, Feedback.target_type == "render"
+            )
+        )
+    )
+    used |= set(
+        db.scalars(
+            select(MasteringSession.source_render_id).where(
+                MasteringSession.project_id == project.id,
+                MasteringSession.source_render_id.is_not(None),
             )
         )
     )

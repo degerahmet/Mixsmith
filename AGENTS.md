@@ -4,7 +4,7 @@ Guidance for AI coding agents (and humans) working on Mixsmith.
 
 ## What Mixsmith is
 
-A local-first, open-source AI mixing and mastering studio. Musicians import audio files and stems, Mixsmith mixes and masters them programmatically, and an optional assistant (OpenAI Codex CLI or a local Llama model through Ollama) suggests moves. Audio engineering capabilities will also be exposed through MCP.
+A local-first, open-source AI mixing and mastering studio. Musicians import audio files and stems, Mixsmith mixes and masters them programmatically, and an optional assistant (OpenAI Codex CLI or a local Llama model through Ollama) suggests moves. Audio engineering capabilities are also exposed through MCP.
 
 **Hard rules:**
 
@@ -52,6 +52,7 @@ DATA_DIR/
     references/                reference tracks
     previews/                  short renders for the studio
       waveforms/<file>.json    cached waveform peaks per imported file
+      mastering/<id>/          frozen mastering source, candidates, and their peaks
     exports/                   final mixes and masters
     session/project.json       readable mirror of the project row (SQLite is the source of truth)
   trash/<project-id>-<time>/   workspaces of deleted projects (moved, not deleted)
@@ -71,6 +72,7 @@ DATA_DIR/
 - `Render`: an offline mixdown (`preview` to `previews/`, `export` to `exports/`) with status (`queued`, `running`, `done`, `failed`), output options, a `mix` snapshot of every setting used, and an `analysis` of the written file.
 - `AgentExecution`: one agent request run by the orchestrator: mode, approval mode, state (`pending` … `completed`, `failed`, `cancelled`), classification, routing decisions, plans, validation reports, step results, evaluation, result or error, counters, base and output revisions, and a `snapshot` of the mixer settings for revert. `AgentExecutionEvent` holds its numbered events.
 - `AgentConversation`, `AgentMessage`, `AgentRun` (one per message: state, changes, snapshot, preview, decision), `AgentRunEvent` (numbered events), and `AgentPreference` (proposed until the user confirms it) belong to the assistant. Use them through `app.services.conversations`.
+- `MasteringSession`: one frozen source (session mix, render, or track) with its measurements, profile, controls, targets, chain (`config`), undo history, and `revision`. `MasteringCandidate`: a rendered version or region preview with the exact config, analysis, and evaluation. `MasteringExport`: a delivery file and its verification. Change them only through `app.services.masters`, which queues the work; every settings change bumps the revision. See [docs/mastering-engine.md](docs/mastering-engine.md).
 - `User` and `Item` come from the original starter kit (optional JWT auth plus an example resource). The studio does not use them. Do not make studio features depend on them.
 
 ### API
@@ -92,6 +94,13 @@ DATA_DIR/
 | `GET /api/projects/{id}/tracks/{tid}/file`, `/waveform`, `/analysis` | Original file, peaks, measurements (`processed`, `refresh`) |
 | `GET /api/projects/{id}/tracks/{tid}/playback` | Cached stereo FLAC copy for browser playback (any input format) |
 | `GET/DELETE /api/projects/{id}/renders/{rid}`, `GET .../file` | Render status and analysis, delete, download |
+| `GET/PUT /api/mastering/profiles`, `DELETE .../{name}` | Built-in and custom mastering profiles (`DATA_DIR/mastering_profiles.json`) |
+| `GET/POST /api/projects/{id}/references`, `GET .../{name}/analysis`, `/file`, `/waveform` | Reference tracks: import, measure, play |
+| `GET/POST /api/projects/{id}/mastering`, `GET/PATCH/DELETE .../{mid}` | Mastering sessions (prepared in the background) |
+| `.../mastering/{mid}/generate`, `/config`, `/targets`, `/effects`, `/effects/{eid}/reset`, `/order`, `/undo`, `/profile` | Change the chain and targets, or save them as a profile |
+| `POST .../mastering/{mid}/candidates`, `/alternatives`, `GET .../reference-comparison`, `/source/file`, `/source/waveform` | Render masters (202), compare with the reference, play the source |
+| `/api/projects/{id}/mastering-candidates/{cid}`, `/file`, `/waveform`, `/report`, `/compare`, `/cancel`, `/finalize`, `/exports` | One master: audio, JSON report, comparison, accept, export (202) |
+| `/api/projects/{id}/mastering-exports/{eid}`, `/file`, `/cancel` | Export state, download, stop |
 | `GET /api/audio/capabilities` | Supported formats and effects, FFmpeg availability |
 | `GET /api/assistant`, `GET .../providers/{p}/models`, `GET/PATCH /api/assistant/config` | Assistant providers (availability, local or cloud), models, and machine-wide settings (`DATA_DIR/assistant.json`) |
 | `GET /api/assistant/skills` | The assistant's skills |
@@ -110,6 +119,7 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 
 - `/projects`: create, open, rename, and delete projects
 - `/studio/:projectId`: the studio for one project: multitrack waveforms (WaveSurfer.js), Web Audio playback with live gain, pan, mute, solo and real meters (effects are heard only in renders), mixer, track and mix analysis, renders and export, rule-based suggestions, and the assistant (streamed runs, tool cards, `@` track mentions, before/after review card), also as full-page Agent Only. Studio components live in `src/components/studio/`, playback in `src/audio/`.
+- `/studio/:projectId/master`: the mastering workspace (`src/components/mastering/`): settings, loudness-matched Original/Mastered/Reference comparison (`PlaybackController.setComparison`), measurements, chain, masters, report, export, and the assistant. `?view=mixes` shows plain mix renders and the master bus, `?master=<id>` opens one master
 - `/settings`: appearance (theme, reduce motion), app version, data locations, and AI assistant providers (status, local or cloud, Codex consent, Ollama model and limits)
 - `/design`: design system playground, development builds only
 
@@ -120,11 +130,13 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 - Buffers are `float32` shaped `(channels, frames)`; `app.audio.types` has helpers.
 - `io`: probe, decode (libsndfile, then Pedalboard, then FFmpeg if installed), validate (8-384 kHz, 1-8 channels), and write WAV, FLAC, or AIFF atomically (16-bit gets seeded TPDF dither).
 - `dsp`: gain, pan (constant power for mono, balance for stereo), channel conversion, SoX resampling via librosa, Butterworth filters, oversampled true peak, look-ahead true-peak limiter.
-- `effects`: Pydantic effect models with a `type` tag (`gain`, `pan`, `highpass`, `lowpass`, `eq`, `compressor`, `limiter`, `reverb`, `saturation`). Use `parse_chain` and `dump_chain` to move chains through JSON. Pedalboard provides EQ, compression, reverb, and saturation.
+- `effects`: Pydantic effect models with a `type` tag (`gain`, `pan`, `highpass`, `lowpass`, `eq`, `compressor`, `limiter`, `reverb`, `saturation`, `stereo_width`). Use `parse_chain` and `dump_chain` to move chains through JSON. Pedalboard provides EQ, compression, reverb, and saturation.
 - `analysis`: loudness (pyloudnorm), levels, dynamics, spectrum, clipping, stereo, silence, masking.
+- `premaster`, `mastering`: pre-master measurements, profiles, chain building, bounded loudness control, reference comparison, and evaluation. Bump `ANALYSIS_VERSION` when a measurement changes. See [docs/mastering-dsp.md](docs/mastering-dsp.md).
 - `mixer`: `render(tracks, master, options)`. Builds the mix from time zero and then cuts the requested window, so previews match exports.
 - Everything must stay deterministic: no unseeded randomness, and create plugins fresh for each call.
 - Agent executions run on the orchestrator's scheduler (`app/agents/scheduler.py`); heavy stages take slots from `app/agents/resources.py`, sized by the hardware profile (`low_memory` by default, for 8 GB Macs).
+- Mastering jobs run one at a time on the shared audio pool (`masters._Worker`), so only one track is in memory for mastering.
 - Renders run on the thread pool in `app/services/jobs.py` (size `AUDIO_WORKERS`). Other heavy endpoints are plain `def`, so FastAPI runs them in its thread pool, off the event loop.
 
 ## Coding conventions
@@ -195,8 +207,10 @@ Point `DATA_DIR` at a temporary folder when you run migrations or try things by 
 ## Roadmap (next foundations)
 
 1. Studio UI for tracks, effect chains, the master bus, waveforms, analysis, and renders (the engine and REST API are in place).
-2. Automatic stem role detection, and loudness-targeted mastering that uses `target_lufs` and `true_peak_ceiling_db`.
+2. Automatic stem role detection.
 3. ~~AI assistants: Codex CLI and Ollama adapters behind one interface, chosen by `settings.ai_provider`.~~ Done: `app/agents`, see [docs/assistants.md](docs/assistants.md).
 4. ~~MCP server exposing `app/services` operations as tools.~~ Done: `app/tools` + `app/mcp`, see [docs/mcp/README.md](docs/mcp/README.md).
 5. ~~Hybrid agent orchestration: routed Ollama and Codex planning, validated plans, deterministic execution, approval, revert.~~ Done: `app/agents/orchestrator.py`, see [docs/agents.md](docs/agents.md).
 6. ~~Conversational audio engineering agent: skills, context budgets, SSE runs, before/after review.~~ Done: `app/agents/runtime.py`, see [docs/agent-architecture.md](docs/agent-architecture.md). Still open: measuring real local models on a Mac mini M2 with 8 GB.
+7. ~~Intelligent mastering: profiles, adaptive chain, references, loudness control, evaluation, export.~~ Done: `app/audio/mastering.py` + `app/services/masters.py`, see [docs/mastering-engine.md](docs/mastering-engine.md). Still open: listening evaluation by people, and AAC export.
+8. Version history, A/B comparison across versions, and feedback.

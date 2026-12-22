@@ -21,7 +21,7 @@ const slope = (hz: number, amplitude: number, rate: number) =>
 
 async function openMastering(page: Page, project: TestProject) {
   await recordOutput(page);
-  await page.goto(`/studio/${project.id}/master`);
+  await page.goto(`/studio/${project.id}/master?view=mixes`);
 }
 
 test("switching A and B is gapless, in sync, and plays the chosen version", async ({

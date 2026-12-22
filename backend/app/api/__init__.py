@@ -8,6 +8,7 @@ from app.api import (
     feedback,
     imports,
     items,
+    mastering,
     projects,
     renders,
     revisions,
@@ -23,6 +24,7 @@ api_router.include_router(tracks.router)
 api_router.include_router(renders.router)
 api_router.include_router(revisions.router)
 api_router.include_router(feedback.router)
+api_router.include_router(mastering.router)
 api_router.include_router(audio.router)
 api_router.include_router(assistant.router)
 api_router.include_router(agent.router)

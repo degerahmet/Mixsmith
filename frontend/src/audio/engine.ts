@@ -51,6 +51,9 @@ export type Activation = "active" | "failed" | "replaced";
 
 /** The group that holds the session's tracks. Any other key is a rendered version. */
 export const MIX_GROUP = "mix";
+
+/** Key of the finished files that the mastering page compares: all loaded, one unmuted. */
+export const COMPARISON_GROUP = "comparison";
 /** Shorter loops are widened: they would buzz instead of repeat. */
 export const MIN_LOOP_SECONDS = 0.25;
 
@@ -185,7 +188,11 @@ export class PlaybackEngine {
 
   private emit() {
     const previous = this.snapshot;
-    const channels = this.groups.get(MIX_GROUP)?.channels ?? new Map<number, Channel>();
+    // The two groups whose channels have a load state in the interface; their ids differ.
+    const channels = new Map([
+      ...(this.groups.get(MIX_GROUP)?.channels ?? []),
+      ...(this.groups.get(COMPARISON_GROUP)?.channels ?? []),
+    ]);
     const loads = new Map<number, { state: LoadState; error?: string }>();
     let changed =
       previous.playing !== this.playing ||

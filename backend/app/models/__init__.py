@@ -10,6 +10,7 @@ from app.models.conversation import (
 )
 from app.models.feedback import Feedback
 from app.models.item import Item
+from app.models.mastering import MasteringCandidate, MasteringExport, MasteringSession
 from app.models.preference import Preference
 from app.models.project import Project
 from app.models.render import Render
@@ -28,6 +29,9 @@ __all__ = [
     "AudioSession",
     "Feedback",
     "Item",
+    "MasteringCandidate",
+    "MasteringExport",
+    "MasteringSession",
     "Preference",
     "Project",
     "Render",

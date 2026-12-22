@@ -377,9 +377,14 @@ def test_cleanup_deletes_only_unused_previews(client: TestClient, studio: dict[s
     liked = make(kind="preview")
     current = make(kind="preview")
     excerpt = make(kind="preview", duration_seconds=0.5)
-    export = make(kind="export")
     url = f"/api/projects/{studio['id']}/feedback/render/{liked['id']}"
     assert client.put(url, json={"rating": "like"}).status_code == 200
+    mastered = make(kind="preview")
+    started = client.post(
+        f"/api/projects/{studio['id']}/mastering", json={"render_id": mastered["id"]}
+    )
+    assert started.status_code in (200, 201, 202), started.text
+    export = make(kind="export")
 
     # The export is the newest whole render, so it stands for the version; the preview it
     # superseded goes as well.
@@ -390,6 +395,7 @@ def test_cleanup_deletes_only_unused_previews(client: TestClient, studio: dict[s
 
     client.post(f"{base(studio)}/previews/cleanup", params={"dry_run": False})
     assert not Path(superseded["file_path"]).exists()
+    assert Path(mastered["file_path"]).is_file()
     assert Path(liked["file_path"]).is_file() and Path(export["file_path"]).is_file()
     assert client.post(f"{base(studio)}/previews/cleanup").json()["render_ids"] == []
 

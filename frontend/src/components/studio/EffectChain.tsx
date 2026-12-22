@@ -9,7 +9,7 @@
  */
 import { AnimatePresence, motion } from "motion/react";
 import { Switch as SwitchPrimitive } from "radix-ui";
-import { type CSSProperties, useId, useState } from "react";
+import { type CSSProperties, type ReactNode, useId, useState } from "react";
 
 import type { EQBand, Effect, EffectInput } from "../../api/types";
 import { collapse, spring } from "../../design/motion";
@@ -25,11 +25,13 @@ import { EffectCurve } from "./effects/EffectCurve";
 import {
   BAND_PARAMS,
   DEFAULT_BAND,
+  DEFAULT_MONO_BELOW_HZ,
   DEFAULTS,
   EFFECT_ORDER,
   MAX_CHAIN_LENGTH,
   MAX_EQ_BANDS,
   META,
+  MONO_BELOW_PARAM,
   PARAMS,
   type ParamSpec,
   readNumber,
@@ -178,9 +180,16 @@ interface EffectCardProps {
   onCommit: (effect: Effect) => void;
   onRemove: () => void;
   onMove: (by: -1 | 1) => void;
+  /** Which neighbours the effect may swap with; by default anywhere in the chain. */
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  /** Replaces "reset to defaults", for chains whose starting point is generated. */
+  onReset?: () => void;
+  /** Extra text under the header, for example why the effect is there. */
+  note?: ReactNode;
 }
 
-function EffectCard({
+export function EffectCard({
   effect,
   position,
   count,
@@ -188,6 +197,10 @@ function EffectCard({
   onCommit,
   onRemove,
   onMove,
+  canMoveUp = position > 1,
+  canMoveDown = position < count,
+  onReset,
+  note,
 }: EffectCardProps) {
   const meta = META[effect.type];
   const advancedId = useId();
@@ -222,7 +235,11 @@ function EffectCard({
         format={param.format}
         log={param.log}
         origin={param.origin}
-        defaultValue={readNumber(DEFAULTS[effect.type], param.key)}
+        defaultValue={
+          param === MONO_BELOW_PARAM
+            ? DEFAULT_MONO_BELOW_HZ
+            : readNumber(DEFAULTS[effect.type], param.key)
+        }
         disabled={disabled}
         onPreview={(value) => setPreview(set(param.key, value))}
         onCommit={(value) => onCommit(set(param.key, value))}
@@ -255,6 +272,8 @@ function EffectCard({
           <SwitchPrimitive.Thumb className="switch-thumb" />
         </SwitchPrimitive.Root>
       </header>
+
+      {note && <p className="fx-card-note">{note}</p>}
 
       <EffectCurve effect={shown} />
 
@@ -291,6 +310,25 @@ function EffectCard({
         </div>
       )}
 
+      {effect.type === "stereo_width" && (
+        <>
+          <Switch
+            label="Center the low end"
+            description="Bass below the corner plays the same on both sides"
+            checked={effect.mono_below_hz !== null}
+            disabled={disabled}
+            onCheckedChange={(on) =>
+              onCommit({ ...effect, mono_below_hz: on ? DEFAULT_MONO_BELOW_HZ : null })
+            }
+          />
+          {effect.mono_below_hz !== null && (
+            <div className="fx-knobs" role="group" aria-label="Low end settings">
+              {knob(MONO_BELOW_PARAM)}
+            </div>
+          )}
+        </>
+      )}
+
       {hasAdvanced && (
         <>
           <AnimatePresence initial={false}>
@@ -311,6 +349,33 @@ function EffectCard({
                       aria-label={`More ${meta.name} settings`}
                     >
                       {advanced.map(knob)}
+                    </div>
+                  )}
+                  {effect.type === "compressor" && (
+                    <Switch
+                      label="Link left and right"
+                      description="The same gain on both sides keeps the stereo image still"
+                      checked={effect.link_channels}
+                      disabled={disabled}
+                      onCheckedChange={(link_channels) => onCommit({ ...effect, link_channels })}
+                    />
+                  )}
+                  {effect.type === "saturation" && (
+                    <div className="fx-field">
+                      <span className="fx-field-label">Oversampling</span>
+                      <SegmentedControl
+                        size="sm"
+                        label="Saturation oversampling"
+                        value={String(effect.oversampling)}
+                        items={["1", "2", "4"].map((value) => ({
+                          value,
+                          label: `${value}x`,
+                          disabled,
+                        }))}
+                        onValueChange={(value) =>
+                          onCommit({ ...effect, oversampling: Number(value) as 1 | 2 | 4 })
+                        }
+                      />
                     </div>
                   )}
                   {effect.type === "limiter" && (
@@ -352,7 +417,7 @@ function EffectCard({
               type="button"
               className="btn btn-ghost btn-sm btn-icon"
               aria-label={`Move ${meta.name} up`}
-              disabled={disabled || position === 1}
+              disabled={disabled || !canMoveUp}
               onClick={() => onMove(-1)}
             >
               <span className="fx-flip">
@@ -365,7 +430,7 @@ function EffectCard({
               type="button"
               className="btn btn-ghost btn-sm btn-icon"
               aria-label={`Move ${meta.name} down`}
-              disabled={disabled || position === count}
+              disabled={disabled || !canMoveDown}
               onClick={() => onMove(1)}
             >
               <Icon name="chevron-down" size={15} animation="none" />
@@ -374,13 +439,19 @@ function EffectCard({
           <IconButton
             icon="reset"
             size="sm"
-            label={`Reset ${meta.name} to defaults`}
-            disabled={disabled || isDefault}
-            onClick={() =>
-              onCommit({
-                ...structuredClone(DEFAULTS[effect.type]),
-                enabled: effect.enabled,
-              } as Effect)
+            label={
+              onReset
+                ? `Reset ${meta.name} to generated settings`
+                : `Reset ${meta.name} to defaults`
+            }
+            disabled={disabled || (!onReset && isDefault)}
+            onClick={
+              onReset ??
+              (() =>
+                onCommit({
+                  ...structuredClone(DEFAULTS[effect.type]),
+                  enabled: effect.enabled,
+                } as Effect))
             }
           />
           <IconButton

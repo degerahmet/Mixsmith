@@ -20,7 +20,7 @@ import {
   usePlaybackController,
   usePlaybackState,
 } from "../../audio/playback";
-import { useAnimationFrame } from "../../audio/usePlayback";
+import { usePositionTicker } from "../../audio/usePlayback";
 import { useRenders } from "../../hooks/useStudio";
 import { ProjectArtwork } from "../projects/ProjectArtwork";
 import { IconButton } from "../ui/Button";
@@ -30,16 +30,6 @@ import { LoopMenu } from "./LoopMenu";
 import { LevelHistory } from "./LevelHistory";
 
 const SEEK_STEP = 5;
-
-/** Keep the position readouts fresh while paused (seeks from the studio) without a frame loop. */
-function usePositionTicker(update: () => void, playing: boolean, enabled: boolean) {
-  useAnimationFrame(update, enabled && playing);
-  useEffect(() => {
-    if (!enabled || playing) return;
-    const timer = window.setInterval(update, 250);
-    return () => window.clearInterval(timer);
-  }, [enabled, playing, update]);
-}
 
 function SeekBar({
   engine,

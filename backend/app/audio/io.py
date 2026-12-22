@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
@@ -141,10 +142,12 @@ def write(
     file_format: WriteFormat = "wav",
     bit_depth: WriteBitDepth = 24,
     dither: bool = True,
+    tags: Mapping[str, str] | None = None,
 ) -> None:
     """Write audio atomically. 16-bit output gets seeded TPDF dither, so it stays repeatable.
 
-    FLAC has no 32-bit float mode, so FLAC at 32 bits is written as 24-bit.
+    FLAC has no 32-bit float mode, so FLAC at 32 bits is written as 24-bit. ``tags`` may set
+    libsndfile's text fields, such as ``title`` and ``artist``.
     """
     buffer = as_buffer(audio)
     if file_format == "flac" and bit_depth == 32:
@@ -160,10 +163,62 @@ def write(
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     sf_format = {"wav": "WAV", "flac": "FLAC", "aiff": "AIFF"}[file_format]
     try:
-        sf.write(str(tmp), buffer.T, sample_rate, subtype=subtype, format=sf_format)
+        _write_file(tmp, buffer, sample_rate, sf_format, subtype, tags)
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def mp3_supported() -> bool:
+    """True if this libsndfile build can encode MP3."""
+    return "MP3" in sf.available_formats()
+
+
+def write_mp3(
+    path: Path, audio: AudioBuffer, sample_rate: int, *, tags: Mapping[str, str] | None = None
+) -> None:
+    """Encode an MP3 at the encoder's best constant bit rate, atomically."""
+    if not mp3_supported():
+        raise AudioError("This installation cannot write MP3 files. Use WAV or FLAC.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        _write_file(
+            tmp,
+            np.clip(as_buffer(audio), -1.0, 1.0),
+            sample_rate,
+            "MP3",
+            "MPEG_LAYER_III",
+            tags,
+            compression_level=0.0,
+            bitrate_mode="CONSTANT",
+        )
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _write_file(
+    path: Path,
+    audio: AudioBuffer,
+    sample_rate: int,
+    file_format: str,
+    subtype: str,
+    tags: Mapping[str, str] | None,
+    **encoder: Any,
+) -> None:
+    with sf.SoundFile(
+        str(path),
+        "w",
+        samplerate=sample_rate,
+        channels=audio.shape[0],
+        format=file_format,
+        subtype=subtype,
+        **encoder,
+    ) as out:
+        for name, value in (tags or {}).items():
+            setattr(out, name, value)
+        out.write(audio.T)
 
 
 def tpdf_dither(audio: AudioBuffer, *, bits: int, seed: int = 0) -> AudioBuffer:

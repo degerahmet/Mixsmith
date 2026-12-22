@@ -30,6 +30,11 @@ TAGS = [
         "name": "feedback",
         "description": "Local feedback on replies and versions, and the Personal Sound Profile.",
     },
+    {
+        "name": "mastering",
+        "description": "Adaptive mastering without an AI provider: chains, candidates, "
+        "technical evaluation, reference comparison, and verified exports.",
+    },
     {"name": "audio", "description": "What the audio engine supports."},
     {
         "name": "assistant",

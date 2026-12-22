@@ -9,7 +9,7 @@ exact Butterworth designs from SciPy; gain, pan, and the limiter are NumPy. Plug
 created fresh for every call, so no state leaks between renders and output is repeatable.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated, Literal
 
 import numpy as np
@@ -17,7 +17,7 @@ import pedalboard
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from app.audio import dsp
-from app.audio.types import AudioBuffer, as_buffer, db_to_gain
+from app.audio.types import AudioBuffer, FloatArray, as_buffer, db_to_gain
 
 MAX_CHAIN_LENGTH = 32
 MAX_EQ_BANDS = 12
@@ -98,6 +98,9 @@ class CompressorEffect(EffectBase):
     )
     # Parallel compression: 0 is the dry signal, 1 is fully compressed.
     mix: Mix = Field(default=1.0, description="Parallel blend: 0 dry, 1 fully compressed")
+    # Pedalboard compresses each channel on its own, which moves the stereo image when one
+    # side is louder. Linked mode applies one gain, driven by the louder side, to both.
+    link_channels: bool = Field(default=False, description="Same gain on left and right")
 
 
 class LimiterEffect(EffectBase):
@@ -136,6 +139,20 @@ class SaturationEffect(EffectBase):
     drive_db: float = Field(default=6.0, ge=0.0, le=48.0)
     mix: Mix = 1.0
     output_gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
+    # 1 keeps the original, cheaper processing. Mastering uses 4 to avoid aliasing.
+    oversampling: Literal[1, 2, 4] = Field(
+        default=1, description="Oversampling factor; higher reduces aliasing"
+    )
+
+
+class StereoWidthEffect(EffectBase):
+    """Mid/side width. Mono input passes unchanged; see ``dsp.stereo_width``."""
+
+    type: Literal["stereo_width"] = "stereo_width"
+    width: float = Field(default=1.0, ge=0.0, le=2.0, description="0 mono, 1 unchanged, 2 widest")
+    mono_below_hz: float | None = Field(
+        default=None, ge=20.0, le=500.0, description="Center everything below this frequency"
+    )
 
 
 Effect = Annotated[
@@ -147,7 +164,8 @@ Effect = Annotated[
     | CompressorEffect
     | LimiterEffect
     | ReverbEffect
-    | SaturationEffect,
+    | SaturationEffect
+    | StereoWidthEffect,
     Field(discriminator="type"),
 ]
 EffectChain = Annotated[list[Effect], Field(max_length=MAX_CHAIN_LENGTH)]
@@ -182,8 +200,17 @@ def _blend(dry: AudioBuffer, wet: AudioBuffer, mix: float) -> AudioBuffer:
     return as_buffer(dry * np.float32(1.0 - mix) + wet * np.float32(mix))
 
 
-def apply_effect(effect: Effect, audio: AudioBuffer, sample_rate: int) -> AudioBuffer:
-    """Apply one effect, ignoring its ``enabled`` flag."""
+def apply_effect(
+    effect: Effect,
+    audio: AudioBuffer,
+    sample_rate: int,
+    *,
+    on_gain: Callable[[FloatArray], None] | None = None,
+) -> AudioBuffer:
+    """Apply one effect, ignoring its ``enabled`` flag.
+
+    ``on_gain`` receives the per-frame gain of a limiter or a linked compressor.
+    """
     match effect:
         case GainEffect():
             return dsp.apply_gain(audio, effect.gain_db)
@@ -223,7 +250,16 @@ def apply_effect(effect: Effect, audio: AudioBuffer, sample_rate: int) -> AudioB
                 attack_ms=effect.attack_ms,
                 release_ms=effect.release_ms,
             )
-            wet = dsp.apply_gain(_run(compressor, audio, sample_rate), effect.makeup_gain_db)
+            if effect.link_channels:
+                # The floor keeps the detector defined in silence, so the gain is too.
+                detector = np.maximum(np.abs(audio).max(axis=0, keepdims=True), np.float32(1e-6))
+                gain = _run(compressor, detector, sample_rate) / detector
+                if on_gain is not None:
+                    on_gain(gain[0].astype(np.float64))
+                compressed = as_buffer(audio * gain)
+            else:
+                compressed = _run(compressor, audio, sample_rate)
+            wet = dsp.apply_gain(compressed, effect.makeup_gain_db)
             return _blend(audio, wet, effect.mix)
         case LimiterEffect():
             return dsp.limit(
@@ -234,6 +270,7 @@ def apply_effect(effect: Effect, audio: AudioBuffer, sample_rate: int) -> AudioB
                 release_ms=effect.release_ms,
                 lookahead_ms=effect.lookahead_ms,
                 true_peak_mode=effect.true_peak,
+                on_gain=on_gain,
             )
         case ReverbEffect():
             reverb = pedalboard.Reverb(
@@ -245,8 +282,17 @@ def apply_effect(effect: Effect, audio: AudioBuffer, sample_rate: int) -> AudioB
             )
             return _run(reverb, audio, sample_rate)
         case SaturationEffect():
-            drive = db_to_gain(effect.drive_db)
-            driven = _run(pedalboard.Distortion(drive_db=effect.drive_db), audio, sample_rate)
-            wet = as_buffer(driven / np.float32(drive))
+            if effect.oversampling > 1:
+                wet = dsp.saturate(
+                    audio, sample_rate, drive_db=effect.drive_db, oversampling=effect.oversampling
+                )
+            else:
+                drive = db_to_gain(effect.drive_db)
+                driven = _run(pedalboard.Distortion(drive_db=effect.drive_db), audio, sample_rate)
+                wet = as_buffer(driven / np.float32(drive))
             return dsp.apply_gain(_blend(audio, wet, effect.mix), effect.output_gain_db)
+        case StereoWidthEffect():
+            return dsp.stereo_width(
+                audio, sample_rate, width=effect.width, mono_below_hz=effect.mono_below_hz
+            )
     raise TypeError(f"Unknown effect {effect!r}")  # pragma: no cover

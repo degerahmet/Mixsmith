@@ -3,10 +3,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { formatHz } from "../../audio/format";
 import type { Spectrum } from "../../api/types";
 import { transition } from "../../design/motion";
+import type { MasterSide } from "./compare";
 import type { Side } from "./versions";
 
 export interface SpectrumSeries {
-  side: Side;
+  side: Side | MasterSide;
   /** Changes when another version is picked, so the curve fades across. */
   key: string;
   label: string;
@@ -101,6 +102,7 @@ export function SpectrumChart({ series }: { series: SpectrumSeries[] }) {
               key={`${s.side}-${s.key}`}
               className="ms-spectrum-series"
               data-side={s.side}
+              data-tone={s.side}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

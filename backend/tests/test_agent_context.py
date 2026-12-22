@@ -140,6 +140,14 @@ def test_tools_fit_the_request(facts: SessionFacts) -> None:
     assert "analyze_mix" in question
     assert all(REGISTRY.get(name).read_only for name in question)
 
+    for message in ("What would you change in mastering?", "How is my mastering?"):
+        advice = tools_for(message, facts)
+        assert "get_mastering_session" in advice
+        assert all(REGISTRY.get(name).read_only for name in advice), advice
+    asked = tools_for("Master this for streaming", facts)
+    assert {"create_mastering_session", "render_master_preview"} <= set(asked)
+    assert {"generate_mastering_chain", "set_mastering_targets"} <= set(asked)
+
     export = tools_for("Export the mix as WAV", facts)
     assert "export_audio" in export
     assert "set_track_gain" not in export
