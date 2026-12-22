@@ -100,8 +100,8 @@ def _display_name(filename: str) -> str:
     return (Path(filename.replace("\\", "/")).stem.strip() or "Track")[:200]
 
 
-def _receive(upload: Upload, folder: Path, max_bytes: int) -> tuple[Path, int, str]:
-    """Stream an upload to a temporary file in originals/. Returns (path, size, sha256)."""
+def receive(upload: Upload, folder: Path, max_bytes: int) -> tuple[Path, int, str]:
+    """Stream an upload to a temporary file in ``folder``. Returns (path, size, sha256)."""
     suffix = Path(safe_filename(upload.filename)).suffix
     temp = folder / f".incoming-{uuid.uuid4().hex}{suffix}"
     digest = hashlib.sha256()
@@ -148,7 +148,7 @@ def import_tracks(
                 io.format_for(Path(upload.filename))
             except AudioError as exc:
                 raise ImportRejectedError(f"{upload.filename}: {exc}") from exc
-            temp, size, sha256 = _receive(upload, folder, max_bytes)
+            temp, size, sha256 = receive(upload, folder, max_bytes)
             written.append(temp)
             try:
                 info = io.probe(temp)

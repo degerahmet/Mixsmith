@@ -2,6 +2,7 @@
 from app.models.agent_execution import AgentExecution, AgentExecutionEvent
 from app.models.audio_session import AudioSession
 from app.models.item import Item
+from app.models.mastering import MasteringCandidate, MasteringExport, MasteringSession
 from app.models.project import Project
 from app.models.render import Render
 from app.models.track import Track
@@ -12,6 +13,9 @@ __all__ = [
     "AgentExecutionEvent",
     "AudioSession",
     "Item",
+    "MasteringCandidate",
+    "MasteringExport",
+    "MasteringSession",
     "Project",
     "Render",
     "Track",
