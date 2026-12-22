@@ -107,7 +107,7 @@ def test_master_a_stereo_track_end_to_end(client: TestClient, project: Json) -> 
     assert master["analysis"]["base"]["levels"]["true_peak_dbtp"] <= ceiling + 0.1
     assert master["evaluation"]["status"] in ("passed", "warning")
     assert master["loudness"]["steps"]
-    assert "Profile: balanced" in master["explanation"]
+    assert "Profile: Balanced" in master["explanation"]
     assert hashlib.sha256(original.read_bytes()).hexdigest() == before
 
     url = f"/api/projects/{project['id']}/mastering-candidates/{master['id']}"

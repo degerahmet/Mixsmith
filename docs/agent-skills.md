@@ -8,7 +8,7 @@ needs, a workflow, and safe ranges. Skills contain no code.
 | `audio-analysis` | Measuring and explaining numbers |
 | `mixing-engineer` | Balance, EQ, compression, space |
 | `vocal-processing` | Vocals |
-| `mastering-engineer` | The master bus and loudness |
+| `mastering-engineer` | Mastering sessions: profiles, chain, loudness, and references |
 | `reference-analysis` | Comparing with a reference track |
 | `audio-quality-control` | Checking the result of a change |
 

@@ -1,6 +1,7 @@
 # Agent tools
 
-Tools are defined once, in `backend/app/tools/studio.py`, with Pydantic input and output
+Tools are defined once, in `backend/app/tools/studio.py` and `mastering.py`
+([mastering tools](mastering-tools.md)), with Pydantic input and output
 models. The Ollama loop, the MCP server for Codex, and the plan executor all use this
 registry. The full list is in [mcp/README.md](mcp/README.md#tools).
 

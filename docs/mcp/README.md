@@ -52,6 +52,8 @@ and [mcp.json](mcp.json) (clients that use the `mcpServers` JSON format).
 | `get_mastering_metrics` | no | Checks against the project's `target_lufs` and `true_peak_ceiling_db` |
 | `export_audio` | new file | Full render to `exports/`. Needs `expected_revision`. |
 
+The mastering tools are listed in [mastering-tools.md](../mastering-tools.md).
+
 Results are structured JSON that matches each tool's output schema. Errors look like
 `[code] message`, with codes `invalid_arguments`, `not_found`, `forbidden`, `conflict`,
 `audio_error`, and `unknown_tool`.

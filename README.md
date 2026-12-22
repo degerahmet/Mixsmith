@@ -17,6 +17,7 @@ A local-first, open-source AI mixing and mastering studio. Import your audio and
 - Analysis: integrated loudness (LUFS), loudness range, RMS, sample and true peak, crest factor, spectrum, clipping, stereo correlation, silence, and frequency masking between tracks
 - Per-track and master effect chains: gain, pan, high-pass and low-pass filters, parametric EQ, compressor, true-peak limiter, reverb, and saturation
 - Deterministic offline rendering in the background, with sample-rate conversion and alignment, to WAV, FLAC, or AIFF. Original files are never modified
+- Mastering of a mix, render, or stereo file: ten profiles plus your own, an adaptive chain you can edit, loudness and true-peak targets, reference tracks, loudness-matched comparison, a technical report, and WAV, FLAC, or MP3 export. No AI needed. See [docs/mastering-engine.md](docs/mastering-engine.md).
 - SQLite storage that persists across restarts, with no database server
 - No accounts, no cloud services, nothing to sign up for
 - React studio UI with Projects, Studio, and Settings pages, plus light and dark mode
