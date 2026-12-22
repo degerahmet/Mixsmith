@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.agents.runtime import get_runtime
 from app.core.deps import SessionDep
 from app.models import AudioSession, Project
 from app.schemas.project import (
@@ -133,6 +134,8 @@ def update_project(project_id: str, payload: ProjectUpdate, db: SessionDep) -> P
 )
 def delete_project(project_id: str, db: SessionDep) -> None:
     project = get_project(db, project_id)
+    # Stop the assistant first, so it does not write to a project that is going away.
+    get_runtime().cancel_project(project_id, wait=5.0)
     db.delete(project)
     db.commit()
     try:

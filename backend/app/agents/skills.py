@@ -6,7 +6,7 @@ parameter ranges. The files are the only copy. Two consumers read them:
 - Ollama and Codex get the text of the skills chosen for a message in their instructions,
   as much of it as the context budget allows (``Skill.render``).
 - Codex also finds them through its own skill discovery: ``install_for_codex`` copies the
-  files into ``.agents/skills`` of the empty scratch folder Codex runs in.
+  files into ``.agents/skills`` of the scratch folder Codex runs in.
 
 The frontmatter follows the Agent Skills format (``name``, ``description``,
 ``allowed-tools``, ``metadata``). Only plain ``key: value`` lines are supported, so no

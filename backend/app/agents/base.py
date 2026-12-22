@@ -2,7 +2,7 @@
 
 A provider turns one user message into a stream of ``AgentEvent``s: text, tool calls
 and their results, notices, errors, and a final ``done``. Providers are synchronous and
-run on a worker thread; the API streams their events to the browser as NDJSON.
+run on a worker thread; ``app.agents.runtime`` turns their events into run events.
 
 Two providers exist (``app.agents.codex`` and ``app.agents.ollama``). They differ in one
 way the user must always see: Codex sends prompts and tool results to OpenAI's cloud,
@@ -15,11 +15,14 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
 from app.agents.config import AssistantConfig
+
+if TYPE_CHECKING:
+    from app.agents.toolbox import Toolbox
 
 ProviderId = Literal["codex", "ollama"]
 Inference = Literal["local", "cloud"]
@@ -252,6 +255,19 @@ class AgentTurn:
     # The provider's own session id from an earlier turn (Codex resumes it).
     provider_session_id: str | None = None
     conversation_id: str | None = None
+    # Built by the context manager. Without them, providers fall back to the core prompt.
+    instructions: str | None = None
+    # For a model that turns out not to support tools.
+    instructions_without_tools: str | None = None
+    # Skills, project state, preferences, and summary for this message.
+    context: str | None = None
+    # The guarded tools of this run (``app.agents.toolbox.Toolbox``). None: no tools.
+    toolbox: "Toolbox | None" = None
+    # Ollama: context window, how long to keep the model loaded, and a slot to hold while
+    # the model runs (never while a tool runs, which needs a slot of its own).
+    num_ctx: int | None = None
+    keep_alive: str | None = None
+    inference_slot: Callable[[], contextlib.AbstractContextManager[None]] = contextlib.nullcontext
 
 
 @dataclass

@@ -350,6 +350,7 @@ export type AgentErrorCode =
   | "tool_loop_limit"
   | "timeout"
   | "cancelled"
+  | "out_of_memory"
   | "provider_error";
 
 export interface ProviderInfo {
@@ -440,19 +441,84 @@ export interface ToolCallRecord {
   summary: string | null;
 }
 
+export interface AssistantError {
+  code: AgentErrorCode;
+  message: string;
+  retryable: boolean;
+}
+
+export type RunState =
+  | "preparing_context"
+  | "analyzing"
+  | "planning"
+  | "executing_tool"
+  | "rendering"
+  | "evaluating"
+  | "awaiting_review"
+  | "completed"
+  | "cancelled"
+  | "failed";
+
+/** What a run's changes did, measured on two renders of the same stretch of the mix. */
+export interface RunPreview {
+  before_render_id: string | null;
+  after_render_id: string | null;
+  before_revision: number;
+  after_revision: number;
+  start_seconds: number;
+  duration_seconds: number;
+  affected_tracks: { id: number; name: string }[];
+  changes: string[];
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  checks: { name: string; passed: boolean; message: string }[];
+  passed: boolean | null;
+  problem: string | null;
+}
+
+export interface AssistantRun {
+  id: string;
+  conversation_id: string;
+  project_id: string;
+  session_id: number | null;
+  provider: ProviderId;
+  model: string | null;
+  state: RunState;
+  active: boolean;
+  intents: string[];
+  skills: string[];
+  selected_track_ids: number[];
+  base_revision: number | null;
+  output_revision: number | null;
+  changes: { tool: string; track_id: number | null; text: string }[];
+  preview: RunPreview | null;
+  decision: "accepted" | "rejected" | null;
+  can_undo: boolean;
+  error: AssistantError | null;
+  iterations: number;
+  tool_calls: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
 export interface ConversationMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  run_id: string | null;
   status: "completed" | "cancelled" | "failed" | null;
+  selected_track_ids: number[];
   tool_calls: ToolCallRecord[];
   notices: string[];
-  error: { code: AgentErrorCode; message: string } | null;
+  error: AssistantError | null;
 }
 
 export interface ConversationSummary {
   id: string;
+  project_id: string;
   provider: ProviderId;
   model: string | null;
   title: string;
@@ -462,17 +528,12 @@ export interface ConversationSummary {
   updated_at: string;
 }
 
-export interface Conversation {
-  id: string;
-  project_id: string;
-  provider: ProviderId;
-  model: string | null;
-  title: string;
-  provider_session_id: string | null;
-  created_at: string;
-  updated_at: string;
+export interface Conversation extends ConversationSummary {
+  summary: string | null;
   messages: ConversationMessage[];
-  running: boolean;
+  /** Runs that changed the session or are still active. */
+  runs: AssistantRun[];
+  active_run_id: string | null;
 }
 
 export interface ConversationInput {
@@ -481,37 +542,65 @@ export interface ConversationInput {
   title?: string;
 }
 
-export type AgentEvent =
-  | {
-      type: "session_started";
-      provider: ProviderId;
-      model: string | null;
-      provider_session_id: string | null;
-    }
-  | { type: "text_delta"; text: string }
-  | { type: "message"; text: string }
-  | { type: "tool_call_started"; call_id: string; name: string; arguments: Record<string, unknown> }
-  | {
-      type: "tool_call_finished";
-      call_id: string;
-      name: string;
-      ok: boolean;
-      summary: string;
-      error_code: string | null;
-    }
-  | { type: "notice"; level: "info" | "warning"; message: string }
-  | {
-      type: "error";
-      code: AgentErrorCode;
-      message: string;
-      retryable: boolean;
-      details: Record<string, unknown>;
-    }
-  | {
-      type: "done";
-      status: "completed" | "cancelled" | "failed";
-      usage: { input_tokens: number | null; output_tokens: number | null } | null;
-    };
+export interface MessageInput {
+  content: string;
+  /** Sending the same id again returns the run it already started. */
+  client_id: string;
+  session_id?: number;
+  selected_track_ids: number[];
+}
+
+export interface MessageAccepted {
+  message: ConversationMessage;
+  run: AssistantRun;
+  duplicate: boolean;
+}
+
+export interface Preference {
+  id: string;
+  text: string;
+  status: "proposed" | "confirmed";
+  /** null: every project. */
+  project_id: string | null;
+  created_at: string;
+}
+
+interface RunEventData {
+  "run.started": { provider: ProviderId; model: string | null; inference: Inference };
+  "state.changed": { state: RunState };
+  "skill.selected": {
+    intents: string[];
+    skills: { name: string; title: string }[];
+    track_ids: number[];
+  };
+  "context.ready": { tokens: number; budget: number; summarized: boolean; reduced: string[] };
+  "message.delta": { text: string };
+  "message.completed": { text: string };
+  "tool.started": { call_id: string; name: string; arguments: Record<string, unknown> };
+  "tool.completed": { call_id: string; name: string; summary: string };
+  "tool.failed": { call_id: string; name: string; summary: string; error_code: string | null };
+  "render.started": { render_id: string; side: "before" | "after" };
+  "render.progress": { render_id: string; side: "before" | "after"; elapsed_seconds: number };
+  "render.completed": { render_id: string; side: "before" | "after" };
+  "evaluation.completed": { passed: boolean };
+  "preview.ready": { preview: RunPreview };
+  "preference.proposed": { id: string; text: string };
+  notice: { level: "info" | "warning"; message: string };
+  "run.completed": { state: RunState; changes: number };
+  "run.cancelled": { state: RunState; changes: number };
+  "run.failed": { state: RunState; changes: number; error: AssistantError };
+}
+
+/** One server-sent event of a run. `seq` grows within a run and never repeats. */
+export type RunEvent = {
+  [Type in keyof RunEventData]: {
+    run_id: string;
+    seq: number;
+    type: Type;
+    data: RunEventData[Type];
+    created_at: string;
+  };
+}[keyof RunEventData];
 
 // Agent orchestration (mirrors app/schemas/agent.py and app/agents/schemas.py)
 

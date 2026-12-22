@@ -1,4 +1,8 @@
-# Agent orchestration
+# Agent orchestration (plan then execute)
+
+> This is the path behind `/api/projects/{id}/agent/executions`, for API clients that want a
+> checked plan before anything runs. The assistant in the studio is the conversational agent
+> in [agent-architecture.md](agent-architecture.md), which also explains why both exist.
 
 One orchestrator (`backend/app/agents/orchestrator.py`, `AgentOrchestrator`) turns a request
 such as "Pull the bass back a touch" into checked, reversible changes to a session. It
