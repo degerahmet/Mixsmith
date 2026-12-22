@@ -683,7 +683,12 @@ class OllamaProvider(AgentProvider):
         try:
             if use_tools:
                 messages = fit_history(
-                    {"role": "system", "content": system_prompt(turn.project_id, tools=True)},
+                    {
+                        "role": "system",
+                        "content": system_prompt(
+                            turn.project_id, tools=True, preferences=turn.preferences
+                        ),
+                    },
                     history,
                     user,
                     budget,
@@ -722,7 +727,7 @@ class OllamaProvider(AgentProvider):
         snapshot = self._snapshot(turn.project_id, state.tool_result_chars)
         system = {
             "role": "system",
-            "content": system_prompt(turn.project_id, tools=False)
+            "content": system_prompt(turn.project_id, tools=False, preferences=turn.preferences)
             + "\n\nCurrent state of the project (JSON):\n"
             + snapshot,
         }

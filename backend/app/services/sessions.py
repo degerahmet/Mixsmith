@@ -17,6 +17,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.db.types import utcnow
 from app.models import AudioSession
+from app.services import history
 
 
 class RevisionConflictError(Exception):
@@ -51,7 +52,11 @@ def bump_revision(db: Session, session: AudioSession, expected: int | None = Non
     Call it before (or with) the change, then commit both together. With ``expected``
     set, the bump only happens if the revision still matches; otherwise the transaction
     is rolled back and ``RevisionConflictError`` is raised.
+
+    The state left by the transaction is added to the session's version history when it
+    commits (see ``app.services.history``).
     """
+    history.ensure_baseline(db, session.id)
     stmt = update(AudioSession).where(AudioSession.id == session.id)
     if expected is not None:
         stmt = stmt.where(AudioSession.revision == expected)
@@ -74,4 +79,5 @@ def bump_revision(db: Session, session: AudioSession, expected: int | None = Non
         assert expected is not None
         raise RevisionConflictError(session.id, expected, current_revision(db, session.id))
     set_committed_value(session, "revision", new)
+    history.mark_changed(db, session.id, new)
     return new

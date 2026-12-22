@@ -85,19 +85,19 @@ TURKISH: tuple[tuple[str, str], ...] = (
     (r"\bgitar\w*", "guitar"),
     (r"\bmiks\w*", "mix"),
     (r"\bmasterla\w*", "master"),
-    (r"\bkıs\w*|\bazalt\w*|\bdüşür\w*", "lower"),
-    (r"\byükselt\w*|\bartır\w*", "raise"),
+    (r"\bkıs\w*|\bazalt\w*|\bdüşür\w*", "lower"),  # noqa: RUF001
+    (r"\byükselt\w*|\bartır\w*", "raise"),  # noqa: RUF001
     (r"\bekle\b|\bekler misin\b", "add"),
-    (r"\bkaldır\w*", "remove"),
+    (r"\bkaldır\w*", "remove"),  # noqa: RUF001
     (r"\bnetleştir\w*|\bdaha net\b", "make clearer"),
     (r"\bdengele\w*", "balance"),
     (r"\bdüzelt\w*|\biyileştir\w*", "fix"),
     (r"\buygula\w*", "apply"),
     (r"\banaliz\w*|\bölç\w*|\bkontrol et\w*", "analyze"),
-    (r"\bdışa aktar\w*", "export"),
+    (r"\bdışa aktar\w*", "export"),  # noqa: RUF001
     (r"\bgeri al\w*", "undo"),
     (r"\breferans\w*", "reference"),
-    (r"\bneden\b|\bnasıl\b|\bnedir\b", "explain"),
+    (r"\bneden\b|\bnasıl\b|\bnedir\b", "explain"),  # noqa: RUF001
     (r"\bdeğiştirme(?:den)?\b", "no changes"),
     (r"^(?:evet|tamam|olur)\b", "yes"),
 )
@@ -134,7 +134,7 @@ class IntentResult:
 
 def normalize(text: str) -> str:
     """Lower case, single spaces, and English hints for the Turkish words found."""
-    base = " ".join(text.replace("İ", "i").replace("’", "'").lower().split())
+    base = " ".join(text.replace("İ", "i").replace("’", "'").lower().split())  # noqa: RUF001
     hints = [english for pattern, english in TURKISH if re.search(pattern, base)]
     if hints and hints[0] == "yes":
         return " ".join([*hints, base])
@@ -195,7 +195,9 @@ def detect(
     mentioned = resolve_tracks(text, facts)
     if vocal:
         others = [
-            role for role in ROLE_SYNONYMS if role != "vocal" and set(ROLE_SYNONYMS[role]) & set(words(text))
+            role
+            for role in ROLE_SYNONYMS
+            if role != "vocal" and set(ROLE_SYNONYMS[role]) & set(words(text))
         ]
         others = [role for role in others if role in words(text) or f"{role}s" in words(text)]
     else:

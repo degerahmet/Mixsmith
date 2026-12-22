@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
+from sqlalchemy.orm import object_session
 
 from app.agents import providers
 from app.agents.base import (
@@ -48,6 +49,7 @@ from app.schemas.assistant import (
     ToolCallRecord,
 )
 from app.schemas.project import ProjectSettings
+from app.services import preferences
 from app.services.workspace import workspace_path
 
 logger = logging.getLogger(__name__)
@@ -215,6 +217,11 @@ def check_ready(provider_id: ProviderId) -> None:
         )
 
 
+def _preferences(project: Project) -> list[str]:
+    db = object_session(project)
+    return preferences.prompt_lines(db, project) if db is not None else []
+
+
 def start_turn(project: Project, conversation_id: str, content: str) -> Iterator[str]:
     """Check everything that can fail up front, then return an NDJSON line iterator.
 
@@ -251,6 +258,7 @@ def start_turn(project: Project, conversation_id: str, content: str) -> Iterator
             history=history,
             provider_session_id=conversation.provider_session_id,
             conversation_id=conversation.id,
+            preferences=_preferences(project),
         )
     except BaseException:
         with _active_lock:

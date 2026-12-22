@@ -168,7 +168,7 @@ def update_settings(
     current = ProjectSettings.model_validate(project.settings or {})
     changes = payload.model_dump(exclude_unset=True)
     # null is meaningful only for optional settings; for the others it means "no change".
-    optional = {"ollama_model"}
+    optional = {"ollama_model", "genre"}
     changes = {k: v for k, v in changes.items() if v is not None or k in optional}
     merged = ProjectSettings.model_validate({**current.model_dump(), **changes})
     project.settings = merged.model_dump()

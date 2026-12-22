@@ -16,13 +16,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.audio import analysis, io, mixer
 from app.audio.effects import parse_chain
-from app.audio.types import AudioBuffer
+from app.audio.types import AudioBuffer, AudioError
 from app.db.session import SessionLocal
 from app.db.types import utcnow
-from app.models import AudioSession, Project, Render
+from app.models import AudioSession, Project, Render, SessionRevision
 from app.schemas.audio import RenderCreate
 from app.schemas.project import ProjectSettings
-from app.services import jobs, sessions, tracks, workspace
+from app.services import history, jobs, sessions, tracks, workspace
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,11 @@ def render_file(project: Project, render: Render) -> Path | None:
     if path.parent != folder.resolve():
         raise workspace.WorkspaceError(f"Render file {render.file_name!r} is outside {folder}")
     return path
+
+
+def is_whole_session(render: Render) -> bool:
+    """From time zero to the end, so it can stand for the version it was rendered from."""
+    return render.start_seconds == 0 and render.duration_seconds is None
 
 
 def snapshot(project: Project, session: AudioSession) -> dict[str, Any]:
@@ -82,21 +87,77 @@ def create_render(
     """
     sessions.check_revision(db, session, expected_revision)
     db.refresh(session)
+    history.ensure_baseline(db, session.id)
+    db.flush()
+    current = history.head(db, session.id)
+    return _queue(
+        db,
+        project,
+        session,
+        options,
+        mix=snapshot(project, session),
+        session_revision=session.revision,
+        revision_id=current.id if current else None,
+    )
+
+
+def create_revision_render(
+    db: Session,
+    project: Project,
+    session: AudioSession,
+    revision: SessionRevision,
+    options: RenderCreate,
+) -> Render:
+    """Render an entry of the version history as it was, without touching the live session.
+
+    Renders are deterministic, so this also regenerates a preview whose file was deleted.
+    """
+    state = revision.state
+    return _queue(
+        db,
+        project,
+        session,
+        options,
+        mix={
+            "session": {"id": session.id, "name": session.name},
+            "tracks": state["tracks"],
+            "master": state["master"],
+        },
+        session_revision=revision.number,
+        revision_id=revision.id,
+        sample_rate=state["format"]["sample_rate"],
+        bit_depth=state["format"]["bit_depth"],
+    )
+
+
+def _queue(
+    db: Session,
+    project: Project,
+    session: AudioSession,
+    options: RenderCreate,
+    *,
+    mix: dict[str, Any],
+    session_revision: int,
+    revision_id: str | None,
+    sample_rate: int | None = None,
+    bit_depth: int | None = None,
+) -> Render:
     project_settings = ProjectSettings.model_validate(project.settings or {})
     render = Render(
         session_id=session.id,
         kind=options.kind,
         status="queued",
         format=options.format or project_settings.export_format,
-        sample_rate=options.sample_rate or session.sample_rate,
-        bit_depth=options.bit_depth or session.bit_depth,
+        sample_rate=options.sample_rate or sample_rate or session.sample_rate,
+        bit_depth=options.bit_depth or bit_depth or session.bit_depth,
         channels=options.channels,
         start_seconds=options.start_seconds,
         duration_seconds=options.duration_seconds,
         tail_seconds=options.tail_seconds,
         worker_pid=os.getpid(),
-        session_revision=session.revision,
-        mix=snapshot(project, session),
+        session_revision=session_revision,
+        revision_id=revision_id,
+        mix=mix,
     )
     db.add(render)
     db.commit()
@@ -175,12 +236,11 @@ def mix_down(
 def build_mix(
     project: Project, mix: dict[str, Any]
 ) -> tuple[list[mixer.MixTrack], mixer.MasterBus]:
-    folder = tracks.originals_dir(project)
     mix_tracks = []
     for item in mix["tracks"]:
-        path = (folder / item["stored_filename"]).resolve()
-        if path.parent != folder.resolve():
-            raise workspace.WorkspaceError("A track file is outside the originals folder")
+        path = tracks.find_original(project, item["stored_filename"])
+        if path is None:
+            raise AudioError(f"The original file of {item['name']!r} is missing")
         mix_tracks.append(
             mixer.MixTrack(
                 path=path,
@@ -237,6 +297,10 @@ def run_render(render_id: str) -> None:
             written, rate = io.load(target)
             render.analysis = analysis.analyze(written, rate).model_dump(mode="json")
             render.status = "done"
+            if is_whole_session(render) and render.revision_id is not None:
+                revision = db.get(SessionRevision, render.revision_id)
+                if revision is not None:
+                    revision.metrics = history.compact_metrics(render)
         except Exception as exc:
             logger.exception("Render %s failed", render_id)
             if target is not None:

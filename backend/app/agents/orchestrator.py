@@ -81,6 +81,7 @@ from app.db.types import utcnow
 from app.models import AgentExecution, AudioSession, Project
 from app.schemas.agent import AgentExecutionCreate
 from app.schemas.project import ProjectSettings
+from app.services import history
 from app.services import sessions as session_service
 from app.services import tracks as track_service
 from app.tools.registry import ToolRegistry
@@ -395,9 +396,15 @@ class AgentOrchestrator:
                 code="conflict",
             )
         try:
-            revision = track_service.restore_mix_settings(
-                db, project, session, row.snapshot, expected_revision=session.revision
-            )
+            before = history.at_revision(db, session.id, int(row.snapshot.get("revision") or 0))
+            with history.source(
+                kind="restore",
+                parent_id=before.id if before else None,
+                summary="Reverted the assistant's changes",
+            ):
+                revision = track_service.restore_mix_settings(
+                    db, project, session, row.snapshot, expected_revision=session.revision
+                )
         except session_service.RevisionConflictError as exc:
             raise OrchestratorError(409, str(exc), code="conflict") from exc
         result = ExecutionResult.model_validate(row.result or {"outcome": "success", "summary": ""})
@@ -906,6 +913,7 @@ class _Supervisor:
             ctx = self.run_context(facts.revision)
             results: list[StepResult] = []
             try:
+                ctx.explanation = plan.summary or plan.objective or None
                 self.o.executor.run(ctx, prepared.steps, results)
             finally:
                 self.steps += results
@@ -1082,6 +1090,7 @@ class _Supervisor:
                 analysis=self.analysis,
                 tools=[self.o.registry.get(n) for n in role.tool_names(facts)],
                 rules=BASE_RULES,
+                preferences=list(facts.preferences),
                 feedback=self.feedback,
                 previous_steps=[
                     {"tool": s.tool, "arguments": s.arguments, "status": s.status}

@@ -23,6 +23,7 @@ from app.agents.schemas import AnalysisSummary, TaskClassification
 from app.audio.effects import parse_chain
 from app.models import AudioSession, Project
 from app.schemas.project import ProjectSettings
+from app.services.preferences import prompt_lines
 from app.services.references import list_references
 from app.tools.registry import ToolSpec
 
@@ -73,6 +74,8 @@ class SessionFacts:
     master_gain_db: float
     master_effects: tuple[dict[str, Any], ...]
     references: tuple[str, ...] = field(default_factory=tuple)
+    # Confirmed lines of the Personal Sound Profile, strongest scope only.
+    preferences: tuple[str, ...] = field(default_factory=tuple)
 
     def track(self, track_id: int) -> TrackFacts | None:
         return next((t for t in self.tracks if t.id == track_id), None)
@@ -130,6 +133,7 @@ def load_facts(db: Session, project_id: str, session_id: int | None) -> SessionF
         master_gain_db=session.master_gain_db,
         master_effects=tuple(session.master_effects or []),
         references=references,
+        preferences=tuple(prompt_lines(db, project)),
     )
 
 
@@ -238,7 +242,7 @@ class ContextRequest:
     # Earlier attempts and why they failed (validation errors, evaluation results).
     feedback: list[str] = field(default_factory=list)
     previous_steps: list[dict[str, Any]] = field(default_factory=list)
-    # Confirmed user preferences (future phases provide them).
+    # Confirmed lines of the Personal Sound Profile. The request itself always wins.
     preferences: list[str] = field(default_factory=list)
 
 
@@ -355,7 +359,9 @@ class ContextBuilder:
         if req.feedback:
             payload["feedback"] = req.feedback[-6:]
         if req.preferences:
-            payload["preferences"] = req.preferences[:10]
+            payload["preferences"] = {
+                "apply_unless_request_differs": req.preferences[:10],
+            }
         return payload, dropped
 
 

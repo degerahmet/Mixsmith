@@ -439,8 +439,16 @@ def test_scheduler_runs_by_priority_and_cancels_queued_jobs() -> None:
     scheduler = ExecutionScheduler(workers=1)
     order: list[str] = []
     gate = threading.Event()
+    blocking = threading.Event()
+
+    def blocker(token: CancelToken) -> None:
+        blocking.set()
+        gate.wait(5)
+
     try:
-        scheduler.submit("blocker", lambda token: gate.wait(5))
+        scheduler.submit("blocker", blocker)
+        # The queue is ordered only among waiting jobs, so wait until the worker is taken.
+        assert blocking.wait(5)
         scheduler.submit("low", lambda token: order.append("low"), "low")
         scheduler.submit("high", lambda token: order.append("high"), "high")
         scheduler.submit("gone", lambda token: order.append("gone"), "normal")

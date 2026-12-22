@@ -61,6 +61,24 @@ def track_path(project: Project, track: Track) -> Path:
     return path
 
 
+def find_original(project: Project, stored_filename: str) -> Path | None:
+    """Where an original is now: in originals/, or in the trash if its track was deleted."""
+    if stored_filename != Path(stored_filename).name or stored_filename.startswith("."):
+        raise workspace.WorkspaceError(f"Track file {stored_filename!r} is not a plain file name")
+    folder = originals_dir(project).resolve()
+    path = (folder / stored_filename).resolve()
+    if path.parent != folder:
+        raise workspace.WorkspaceError(f"Track file {stored_filename!r} is outside {folder}")
+    if path.is_file():
+        return path
+    trashed = workspace.trash_root().glob(f"{project.workspace_dir}-track-*")
+    for item in sorted(trashed, reverse=True):
+        candidate = item / stored_filename
+        if candidate.is_file() and not candidate.is_symlink():
+            return candidate
+    return None
+
+
 def waveform_path(project: Project, track: Track) -> Path:
     folder = workspace.workspace_path(project) / "previews" / WAVEFORM_DIR
     return folder / f"{Path(track.stored_filename).name}.json"
@@ -139,9 +157,9 @@ def import_tracks(
     written: list[Path] = []
     warnings: list[str] = []
     tracks: list[Track] = []
-    position = (
-        db.scalar(select(func.max(Track.position)).where(Track.session_id == session.id)) or -1
-    ) + 1
+    last = db.scalar(select(func.max(Track.position)).where(Track.session_id == session.id))
+    # Position 0 is a real position, so test for None rather than falsiness.
+    position = 0 if last is None else last + 1
     try:
         for upload in uploads:
             try:

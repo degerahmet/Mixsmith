@@ -22,6 +22,14 @@ TAGS = [
         "the master bus, waveforms, and analysis.",
     },
     {"name": "renders", "description": "Offline mixdowns to previews/ and exports/."},
+    {
+        "name": "versions",
+        "description": "Version history: every change to a session, restore, preview, compare.",
+    },
+    {
+        "name": "feedback",
+        "description": "Local feedback on replies and versions, and the Personal Sound Profile.",
+    },
     {"name": "audio", "description": "What the audio engine supports."},
     {
         "name": "assistant",

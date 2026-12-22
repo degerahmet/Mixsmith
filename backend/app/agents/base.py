@@ -251,6 +251,8 @@ class AgentTurn:
     # The provider's own session id from an earlier turn (Codex resumes it).
     provider_session_id: str | None = None
     conversation_id: str | None = None
+    # Confirmed lines of the Personal Sound Profile that apply to this project.
+    preferences: list[str] = field(default_factory=list)
 
 
 @dataclass

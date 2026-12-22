@@ -62,7 +62,7 @@ from app.agents.base import (
     Usage,
 )
 from app.agents.config import AssistantConfig
-from app.agents.prompts import system_prompt
+from app.agents.prompts import preference_line, system_prompt
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -400,8 +400,11 @@ def build_command(
 
 def compose_prompt(turn: AgentTurn, resuming: bool) -> str:
     if resuming:
+        # The profile may have changed since the thread started, so state it again.
+        if turn.preferences:
+            return f"{preference_line(turn.preferences)}\n\n{turn.prompt}"
         return turn.prompt
-    parts = [system_prompt(turn.project_id, tools=True)]
+    parts = [system_prompt(turn.project_id, tools=True, preferences=turn.preferences)]
     if turn.history:
         # The CLI cannot resume this conversation, so replay it as text.
         transcript = "\n".join(f"{m.role.upper()}: {m.content}" for m in turn.history[-20:])
