@@ -1,7 +1,7 @@
 ---
 name: audio-quality-control
 description: Check the mix or a render for technical problems: clipping, true peak over the ceiling, phase, lost dynamics, and unexpected level changes. Use after changes, before an export, or when the user asks if a mix is ready.
-allowed-tools: get_session analyze_mix get_mastering_metrics detect_frequency_masking render_preview get_render compare_audio_versions
+allowed-tools: get_session analyze_mix get_mastering_metrics detect_frequency_masking render_preview get_render compare_audio_versions get_mastering_session evaluate_master compare_master_versions
 metadata:
   title: Quality control
   version: "1"
@@ -26,7 +26,8 @@ Measurements from before and after the change, the project's true-peak ceiling a
 1. Measure the mix or read the latest preview's analysis.
 2. Check clipping, true peak, loudness change, crest factor, and stereo correlation.
 3. Compare with the measurements from before the change.
-4. Report problems first, then what is fine.
+4. For a master, read evaluate_master: every check is passed, warning, failed, or unavailable.
+5. Report problems first, then what is fine.
 
 ## Principles
 
@@ -37,7 +38,7 @@ Measurements from before and after the change, the project's true-peak ceiling a
 ## Parameter safety
 
 - Suggest the smallest correction for a failed check.
-- Never hide a failed check.
+- Never hide a failed or unavailable check.
 
 ## Common mistakes
 

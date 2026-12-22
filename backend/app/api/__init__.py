@@ -1,11 +1,24 @@
 from fastapi import APIRouter
 
-from app.api import agent, assistant, audio, auth, items, projects, renders, system, tracks, users
+from app.api import (
+    agent,
+    assistant,
+    audio,
+    auth,
+    items,
+    mastering,
+    projects,
+    renders,
+    system,
+    tracks,
+    users,
+)
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(projects.router)
 api_router.include_router(tracks.router)
 api_router.include_router(renders.router)
+api_router.include_router(mastering.router)
 api_router.include_router(audio.router)
 api_router.include_router(assistant.router)
 api_router.include_router(agent.router)

@@ -110,6 +110,7 @@ export type Effect = EffectBase &
         release_ms: number;
         makeup_gain_db: number;
         mix: number;
+        link_channels: boolean;
       }
     | {
         type: "limiter";
@@ -127,7 +128,14 @@ export type Effect = EffectBase &
         dry_level: number;
         width: number;
       }
-    | { type: "saturation"; drive_db: number; mix: number; output_gain_db: number }
+    | {
+        type: "saturation";
+        drive_db: number;
+        mix: number;
+        output_gain_db: number;
+        oversampling: 1 | 2 | 4;
+      }
+    | { type: "stereo_width"; width: number; mono_below_hz: number | null }
   );
 
 /** What to send for a new effect: the type plus any settings to override. */

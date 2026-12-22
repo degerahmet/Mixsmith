@@ -9,6 +9,7 @@ from app.models.conversation import (
     AgentRunEvent,
 )
 from app.models.item import Item
+from app.models.mastering import MasteringCandidate, MasteringExport, MasteringSession
 from app.models.project import Project
 from app.models.render import Render
 from app.models.track import Track
@@ -24,6 +25,9 @@ __all__ = [
     "AgentRunEvent",
     "AudioSession",
     "Item",
+    "MasteringCandidate",
+    "MasteringExport",
+    "MasteringSession",
     "Project",
     "Render",
     "Track",

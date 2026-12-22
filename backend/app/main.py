@@ -22,6 +22,11 @@ TAGS = [
         "the master bus, waveforms, and analysis.",
     },
     {"name": "renders", "description": "Offline mixdowns to previews/ and exports/."},
+    {
+        "name": "mastering",
+        "description": "Adaptive mastering without an AI provider: chains, candidates, "
+        "technical evaluation, reference comparison, and verified exports.",
+    },
     {"name": "audio", "description": "What the audio engine supports."},
     {
         "name": "assistant",

@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 
 import { ApiError, errorMessage } from "../api/client";
 import type { AudioSession, MasterBus, ProjectDetail, Render, Track } from "../api/types";
@@ -10,7 +10,9 @@ import {
   usePlaybackState,
 } from "../audio/playback";
 import { Measurements, type MeasuredVersion } from "../components/mastering/Measurements";
+import { MasterWorkspace } from "../components/mastering/MasterWorkspace";
 import { MasterBusPanel } from "../components/mastering/MasterBusPanel";
+import { NewMasterDialog } from "../components/mastering/NewMasterDialog";
 import { useLoudnessMatch } from "../components/mastering/useLoudnessMatch";
 import { VersionCompare } from "../components/mastering/VersionCompare";
 import { VersionHistory } from "../components/mastering/VersionHistory";
@@ -27,9 +29,11 @@ import {
   sessionLength,
   toPlaybackVersion,
 } from "../components/mastering/versions";
-import { ErrorMessage, Loading } from "../components/Status";
+import { EmptyState, ErrorMessage, Loading } from "../components/Status";
 import { Button, ButtonLink } from "../components/ui/Button";
 import { Icon } from "../components/ui/Icon";
+import { SegmentedControl } from "../components/ui/Tabs";
+import { useCreateMastering, useMasterings } from "../hooks/useMastering";
 import { useProject } from "../hooks/useProjects";
 import { useCreateRender, useMaster, useRenders, useTracks } from "../hooks/useStudio";
 
@@ -139,7 +143,158 @@ function SessionLoader(props: SessionProps) {
       </Shell>
     );
   }
-  return <Workspace {...props} tracks={tracks.data} master={master.data} />;
+  return <Views {...props} tracks={tracks.data} master={master.data} />;
+}
+
+type LoadedProps = SessionProps & { tracks: Track[]; master: MasterBus };
+
+/** Masters (the default), or the session's plain renders with its master bus. */
+function Views(props: LoadedProps) {
+  const { project, session, tracks, master } = props;
+  const [params] = useSearchParams();
+  useSessionPlayback(
+    {
+      projectId: project.id,
+      projectName: project.name,
+      sessionId: session.id,
+      sessionName: session.name,
+    },
+    tracks,
+    master.gain_db,
+  );
+  return params.get("view") === "mixes" ? <Workspace {...props} /> : <Masters {...props} />;
+}
+
+function ViewSwitch() {
+  const [params, setParams] = useSearchParams();
+  return (
+    <SegmentedControl
+      size="sm"
+      label="Mastering view"
+      value={params.get("view") === "mixes" ? "mixes" : "masters"}
+      items={[
+        { value: "masters", label: "Masters" },
+        { value: "mixes", label: "Mix renders" },
+      ]}
+      onValueChange={(view) =>
+        setParams(
+          (current) => {
+            const next = new URLSearchParams(current);
+            if (view === "mixes") next.set("view", "mixes");
+            else next.delete("view");
+            return next;
+          },
+          { replace: true },
+        )
+      }
+    />
+  );
+}
+
+function Masters(props: LoadedProps) {
+  const { project, session, tracks } = props;
+  const [params, setParams] = useSearchParams();
+  const masterings = useMasterings(project.id);
+  const renders = useRenders(project.id, session.id);
+  const restart = useCreateMastering(project.id);
+  const [creating, setCreating] = useState(false);
+  const list = masterings.data ?? [];
+  // The address holds the open master, so reloading or going back returns to it.
+  const wanted = params.get("master");
+  const openId = list.find((m) => m.id === wanted)?.id ?? list[0]?.id ?? null;
+
+  function open(id: string | null) {
+    setParams(id ? { master: id } : {}, { replace: true });
+    setCreating(false);
+  }
+
+  const actions = (
+    <>
+      <ViewSwitch />
+      {list.length > 0 && (
+        <label className="ms-session">
+          <span className="visually-hidden">Master</span>
+          <select value={openId ?? ""} onChange={(event) => open(event.target.value)}>
+            {list.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <Button icon="plus" disabled={tracks.length === 0} onClick={() => setCreating(true)}>
+        New master
+      </Button>
+    </>
+  );
+
+  return (
+    <Shell {...props} actions={actions}>
+      {restart.error && (
+        <p className="ms-banner ms-error" role="alert">
+          <Icon name="error" size={15} /> {errorMessage(restart.error)}
+        </p>
+      )}
+      {masterings.isPending ? (
+        <div className="mastering-centered mastering-fill">
+          <Loading label="Loading masters" />
+        </div>
+      ) : masterings.error ? (
+        <div className="mastering-centered mastering-fill">
+          <ErrorMessage message={errorMessage(masterings.error)} onRetry={masterings.refetch} />
+        </div>
+      ) : openId ? (
+        <MasterWorkspace
+          key={openId}
+          project={project}
+          tracks={tracks}
+          masteringId={openId}
+          onDeleted={() => open(null)}
+          onRestart={(item) =>
+            restart.mutate(
+              {
+                session_id: item.source_session_id ?? session.id,
+                name: item.name,
+                profile: item.profile,
+                controls: item.controls,
+                targets: item.config?.targets,
+                reference_file: item.reference_file ?? undefined,
+                reference_options: item.reference_options,
+              },
+              { onSuccess: (created) => open(created.id) },
+            )
+          }
+        />
+      ) : (
+        <div className="mastering-centered mastering-fill">
+          <EmptyState title="Finish your mix" icon="sparkles">
+            <p className="muted">
+              {tracks.length === 0
+                ? "Import audio in the studio first, then come back to master it."
+                : "Mixsmith measures the mix, prepares a chain you can change, and lets you compare the result with the original at the same loudness."}
+            </p>
+            {tracks.length > 0 && (
+              <Button variant="primary" icon="sparkles" onClick={() => setCreating(true)}>
+                Create a master
+              </Button>
+            )}
+          </EmptyState>
+        </div>
+      )}
+      <NewMasterDialog
+        key={String(creating)}
+        projectId={project.id}
+        session={session}
+        tracks={tracks}
+        renders={renders.data ?? NO_RENDERS}
+        settings={project.settings}
+        open={creating}
+        onClose={() => setCreating(false)}
+        onCreated={open}
+      />
+    </Shell>
+  );
 }
 
 /** Page chrome: back link, title, session picker, and (when ready) render actions. */
@@ -186,20 +341,10 @@ function Shell({
   );
 }
 
-function Workspace(props: SessionProps & { tracks: Track[]; master: MasterBus }) {
+function Workspace(props: LoadedProps) {
   const { project, session, tracks, master } = props;
   const controller = usePlaybackController();
   const playback = usePlaybackState();
-  useSessionPlayback(
-    {
-      projectId: project.id,
-      projectName: project.name,
-      sessionId: session.id,
-      sessionName: session.name,
-    },
-    tracks,
-    master.gain_db,
-  );
 
   const renders = useRenders(project.id, session.id);
   const preview = useCreateRender(project.id, session.id);
@@ -267,6 +412,7 @@ function Workspace(props: SessionProps & { tracks: Track[]; master: MasterBus })
 
   const actions = (
     <>
+      <ViewSwitch />
       <Button icon="disc" loading={previewRunning} onClick={renderPreview}>
         {previewRunning ? "Rendering preview..." : "Render preview"}
       </Button>

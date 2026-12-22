@@ -41,6 +41,19 @@ export type PlaybackVersion =
       duration: number;
     };
 
+/** One finished file in a comparison: the original, a master, or a reference track. */
+export interface ComparisonSide {
+  /** Stable name of this side, reported as the playing version's id. */
+  key: string;
+  label: string;
+  url: string;
+  duration: number;
+  /** Where the file starts on the shared timeline (an excerpt starts later than zero). */
+  offset?: number;
+  /** Listening level for matched loudness, at most 0 dB. Files are never changed. */
+  trimDb?: number;
+}
+
 export interface PlaybackState {
   session: PlaybackSession | null;
   version: PlaybackVersion;
@@ -171,6 +184,62 @@ export class PlaybackController {
     }
     this.engine.seek(position);
     this.set({ version });
+  }
+
+  // Comparison files keep one engine channel each, so an id always means the same audio.
+  private comparisonIds = new Map<string, number>();
+
+  /** Engine channel of a comparison file, for its load state. Undefined before it loads. */
+  comparisonChannel(url: string): number | undefined {
+    return this.comparisonIds.get(url);
+  }
+
+  /**
+   * Load several finished files on one clock and hear one of them. Every side stays
+   * decoded, so switching is a 15 ms fade at the same playhead position, never a reload.
+   * `setVersion` leaves the comparison again.
+   */
+  setComparison(sides: ComparisonSide[], activeKey: string) {
+    const active = sides.find((side) => side.key === activeKey);
+    if (!this.state.session || !active) return;
+    const tracks = sides.map((side): EngineTrack => {
+      let id = this.comparisonIds.get(side.url);
+      if (id === undefined) {
+        id = RENDER_CHANNEL_ID - 1 - this.comparisonIds.size;
+        this.comparisonIds.set(side.url, id);
+      }
+      return {
+        id,
+        url: side.url,
+        duration: side.duration,
+        offset: side.offset ?? 0,
+        gainDb: Math.min(0, side.trimDb ?? 0),
+        pan: 0,
+        mute: side.key !== activeKey,
+        solo: false,
+      };
+    });
+    const before = [...this.engine.channelIds].sort().join();
+    const position = this.engine.position;
+    this.engine.setTracks(tracks, 0);
+    // New files can change the timeline's length, so schedule its end again.
+    if ([...this.engine.channelIds].sort().join() !== before) this.engine.seek(position);
+    const { version } = this.state;
+    if (
+      version.kind !== "render" ||
+      version.renderId !== active.key ||
+      version.label !== active.label ||
+      version.duration !== active.duration
+    ) {
+      this.set({
+        version: {
+          kind: "render",
+          renderId: active.key,
+          label: active.label,
+          duration: active.duration,
+        },
+      });
+    }
   }
 
   setLoop(loop: boolean) {

@@ -44,6 +44,9 @@ Mixsmith is a local mixing and mastering studio. Workflow:
    new revision to use next. A conflict means someone else changed the session: read it again.
 4. render_preview to listen and measure, compare_audio_versions and get_mastering_metrics to
    check against the project's loudness target, then export_audio.
+5. To master: create_mastering_session, adjust the chain or targets if needed,
+   render_master_preview (evaluated for you), compare_master_versions, and export_master once
+   the user has listened and asked for a file.
 Original audio is never modified, and nothing can be deleted through these tools."""
 
 

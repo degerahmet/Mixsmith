@@ -188,11 +188,32 @@ HEAVY_TOOLS = frozenset(
         "get_render",
         "compare_audio_versions",
         "get_mastering_metrics",
+        "analyze_premaster",
+        "analyze_master_reference",
+        "compare_master_reference",
+    }
+)
+# Mastering sessions have their own settings and undo history. These tools never touch the
+# mix, so they neither bump the audio session's revision nor need it for revert.
+MASTERING_TOOLS = frozenset(
+    {
+        "create_mastering_session",
+        "generate_mastering_chain",
+        "update_mastering_effect",
+        "bypass_mastering_effect",
+        "remove_mastering_effect",
+        "reorder_mastering_effects",
+        "set_mastering_targets",
+        "render_master_preview",
+        "cancel_mastering_job",
+        "finalize_master",
+        "export_master",
     }
 )
 # Writes a new file meant to leave the studio. Never destructive (it never overwrites
 # originals or other renders), but only run when the user asked for an export.
-OUTPUT_TOOLS = frozenset({"export_audio"})
+# Finalizing records the user's decision, so it waits for the user in the same way.
+OUTPUT_TOOLS = frozenset({"export_audio", "export_master", "finalize_master"})
 # Write (or stop writing) a preview file only; the session does not change.
 PREVIEW_TOOLS = frozenset({"render_preview", "cancel_render"})
 
@@ -209,7 +230,17 @@ def tool_risk(name: str, *, read_only: bool, destructive: bool) -> ToolRisk:
 
 def changes_session(name: str, *, read_only: bool) -> bool:
     """True for tools that change session state (and bump its revision)."""
-    return not read_only and name not in PREVIEW_TOOLS and name not in OUTPUT_TOOLS
+    return not read_only and name not in PREVIEW_TOOLS | OUTPUT_TOOLS | MASTERING_TOOLS
+
+
+def needs_change_request(name: str, *, read_only: bool) -> bool:
+    """True for tools offered only when the message asks for a change.
+
+    Wider than ``changes_session``: mastering settings are not part of the mix's revision,
+    but changing them still needs the user to ask.
+    """
+    exempt = PREVIEW_TOOLS | OUTPUT_TOOLS | {"cancel_mastering_job"}
+    return not read_only and name not in exempt
 
 
 def needs_approval(approval_mode: ApprovalMode, risk: ToolRisk, *, export_requested: bool) -> bool:
@@ -241,6 +272,22 @@ SAFE_RANGES: dict[str, dict[str, tuple[float, float]]] = {
     "apply_reverb": {"wet_level": (0.0, 0.6)},
     "apply_saturation": {"drive_db": (0.0, 18.0), "output_gain_db": (-12.0, 6.0)},
     "set_track_gain": {"gain_db": (-60.0, 12.0)},
+    # Mastering moves are small. "bands" is a list, so every band's gain is checked.
+    "update_mastering_effect": {
+        "changes.bands.gain_db": (-6.0, 6.0),
+        "changes.gain_db": (-12.0, 12.0),
+        "changes.ratio": (1.0, 4.0),
+        "changes.makeup_gain_db": (0.0, 6.0),
+        "changes.drive_db": (0.0, 9.0),
+        "changes.width": (0.5, 1.5),
+        "changes.input_gain_db": (-12.0, 12.0),
+        "changes.ceiling_db": (-6.0, -0.1),
+    },
+    "set_mastering_targets": {
+        "integrated_lufs": (-24.0, -7.0),
+        "true_peak_dbtp": (-6.0, -0.1),
+        "max_limiter_reduction_db": (0.0, 8.0),
+    },
 }
 # Largest change of a track's fader in one step, in dB.
 MAX_GAIN_CHANGE_DB = 12.0
