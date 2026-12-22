@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import SessionDep
 from app.models import AudioSession, Project
-from app.models.project import new_id
 from app.schemas.project import (
     AudioSessionCreate,
     AudioSessionRead,
@@ -24,14 +23,13 @@ from app.schemas.project import (
     ProjectSettingsUpdate,
     ProjectUpdate,
 )
-from app.services import workspace
+from app.services import projects, workspace
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "Project not found"}}
-DEFAULT_SESSION_NAME = "Main mix"
 
 
 def get_project(db: Session, project_id: str) -> Project:
@@ -86,7 +84,9 @@ def list_projects(
         .limit(limit)
         .offset(offset)
     ).all()
-    return ProjectPage(items=[to_read(row) for row in rows], total=total, limit=limit, offset=offset)
+    return ProjectPage(
+        items=[to_read(row) for row in rows], total=total, limit=limit, offset=offset
+    )
 
 
 @router.post(
@@ -96,34 +96,15 @@ def list_projects(
     summary="Create a project and its workspace folders",
 )
 def create_project(payload: ProjectCreate, db: SessionDep) -> ProjectDetail:
-    project = Project(
-        id=new_id(),
-        name=payload.name,
-        description=payload.description,
-        settings=payload.settings.model_dump(),
+    project = projects.create_project(
+        db, name=payload.name, description=payload.description, settings=payload.settings
     )
-    project.workspace_dir = project.id
-    project.sessions.append(
-        AudioSession(
-            name=DEFAULT_SESSION_NAME,
-            sample_rate=payload.settings.sample_rate,
-            bit_depth=payload.settings.bit_depth,
-        )
-    )
-    db.add(project)
-    db.flush()
-    workspace.create_workspace(project)
-    try:
-        db.commit()
-    except Exception:
-        # Do not leave an orphaned folder behind for a project that was never saved.
-        db.rollback()
-        workspace.remove_workspace(project)
-        raise
     return to_detail(get_project(db, project.id))
 
 
-@router.get("/{project_id}", response_model=ProjectDetail, summary="Open a project", responses=NOT_FOUND)
+@router.get(
+    "/{project_id}", response_model=ProjectDetail, summary="Open a project", responses=NOT_FOUND
+)
 def read_project(project_id: str, db: SessionDep) -> ProjectDetail:
     project = get_project(db, project_id)
     # Recreate folders someone deleted by hand, so the studio can always write to them.

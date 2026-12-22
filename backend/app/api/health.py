@@ -22,5 +22,7 @@ def health(db: SessionDep) -> JSONResponse:
         db.execute(text("SELECT 1"))
     except SQLAlchemyError:
         body.status, body.database = "error", "unavailable"
-        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=body.model_dump())
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=body.model_dump()
+        )
     return JSONResponse(body.model_dump())

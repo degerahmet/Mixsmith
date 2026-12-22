@@ -1,5 +1,3 @@
-import { clearToken, getToken } from "./token";
-
 const BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
 /** An error with the HTTP status and the message the server sent in "detail". */
@@ -11,13 +9,6 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
   }
-}
-
-let handleUnauthorized: () => void = () => {};
-
-/** Register what happens when the server rejects our token (the auth provider logs out). */
-export function onUnauthorized(handler: () => void): void {
-  handleUnauthorized = handler;
 }
 
 interface RequestOptions {
@@ -37,9 +28,6 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     body = new URLSearchParams(options.form);
   }
 
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-
   let response: Response;
   try {
     response = await fetch(`${BASE_URL}${path}`, {
@@ -53,11 +41,6 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new ApiError(0, "Could not reach the server. Check your connection and try again.");
   }
 
-  // A 401 on a request that carried a token means the token expired or was revoked.
-  if (response.status === 401 && token) {
-    clearToken();
-    handleUnauthorized();
-  }
   if (!response.ok) {
     throw new ApiError(response.status, await readErrorMessage(response));
   }

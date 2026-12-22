@@ -1,28 +1,28 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { errorMessage } from "../api/client";
-import type { Item } from "../api/types";
-import { useDeleteItem, useUpdateItem } from "../hooks/useItems";
-import { ItemForm } from "./ItemForm";
+import type { Project } from "../api/types";
+import { formatDate, formatFormat } from "../format";
+import { useDeleteProject, useUpdateProject } from "../hooks/useProjects";
+import { ProjectForm } from "./ProjectForm";
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+export function ProjectRow({ project }: { project: Project }) {
+  const [mode, setMode] = useState<"view" | "rename" | "confirm-delete">("view");
+  const update = useUpdateProject();
+  const remove = useDeleteProject();
 
-export function ItemRow({ item }: { item: Item }) {
-  const [mode, setMode] = useState<"view" | "edit" | "confirm-delete">("view");
-  const update = useUpdateItem();
-  const remove = useDeleteItem();
-
-  if (mode === "edit") {
+  if (mode === "rename") {
     return (
       <li className="item">
-        <ItemForm
-          initial={{ title: item.title, description: item.description ?? "" }}
+        <ProjectForm
+          initial={{ name: project.name, description: project.description ?? "" }}
           submitLabel="Save"
           isSubmitting={update.isPending}
           serverError={update.error ? errorMessage(update.error) : undefined}
           onSubmit={async (input) => {
             try {
-              await update.mutateAsync({ id: item.id, input });
+              await update.mutateAsync({ id: project.id, input });
               setMode("view");
             } catch {
               // The error is shown from update.error.
@@ -40,12 +40,21 @@ export function ItemRow({ item }: { item: Item }) {
   return (
     <li className="item">
       <div className="item-body">
-        <h3 className="item-title">{item.title}</h3>
-        {item.description && <p className="item-description">{item.description}</p>}
+        <h3 className="item-title">
+          <Link to={`/studio/${project.id}`}>{project.name}</Link>
+        </h3>
+        {project.description && <p className="item-description">{project.description}</p>}
         <p className="item-meta">
-          Updated{" "}
-          <time dateTime={item.updated_at}>{dateFormat.format(new Date(item.updated_at))}</time>
+          {formatFormat(project.settings)} · {project.session_count}{" "}
+          {project.session_count === 1 ? "session" : "sessions"} · Updated{" "}
+          <time dateTime={project.updated_at}>{formatDate(project.updated_at)}</time>
         </p>
+        {mode === "confirm-delete" && (
+          <p className="item-meta" role="alert">
+            The project is removed and its workspace folder moves to the trash folder in your data
+            directory.
+          </p>
+        )}
         {remove.error && (
           <p className="form-error" role="alert">
             {errorMessage(remove.error)}
@@ -59,7 +68,7 @@ export function ItemRow({ item }: { item: Item }) {
               type="button"
               className="btn btn-danger"
               disabled={remove.isPending}
-              onClick={() => remove.mutate(item.id)}
+              onClick={() => remove.mutate(project.id)}
             >
               {remove.isPending ? "Deleting..." : "Confirm delete"}
             </button>
@@ -69,19 +78,22 @@ export function ItemRow({ item }: { item: Item }) {
           </>
         ) : (
           <>
+            <Link to={`/studio/${project.id}`} className="btn btn-primary">
+              Open
+            </Link>
             <button
               type="button"
               className="btn"
-              onClick={() => setMode("edit")}
-              aria-label={`Edit ${item.title}`}
+              onClick={() => setMode("rename")}
+              aria-label={`Rename ${project.name}`}
             >
-              Edit
+              Rename
             </button>
             <button
               type="button"
               className="btn btn-ghost-danger"
               onClick={() => setMode("confirm-delete")}
-              aria-label={`Delete ${item.title}`}
+              aria-label={`Delete ${project.name}`}
             >
               Delete
             </button>

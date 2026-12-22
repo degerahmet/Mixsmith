@@ -19,22 +19,9 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: app
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     env:
-      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/app
+      # SQLite database and workspaces in a throwaway folder.
+      DATA_DIR: ${{ runner.temp }}/mixsmith-data
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -77,7 +64,6 @@ jobs:
     env:
       # Only needed so Compose can resolve the file; nothing is started.
       SECRET_KEY: ci-only-not-a-real-secret
-      POSTGRES_PASSWORD: ci-only
     steps:
       - uses: actions/checkout@v7
       - run: docker compose -f docker-compose.prod.yml build

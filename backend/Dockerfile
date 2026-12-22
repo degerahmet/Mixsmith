@@ -35,9 +35,11 @@ WORKDIR /app
 
 COPY --from=deps /opt/venv /opt/venv
 COPY --chown=app:app . .
+# The SQLite database and project workspaces. Mount a volume here to keep them.
+RUN mkdir -p /app/data && chown app:app /app/data
 
 USER app
 EXPOSE 8000
 
 # Migrations run on every start; Alembic does nothing when the schema is current.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${WEB_CONCURRENCY:-2} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${WEB_CONCURRENCY:-1} --proxy-headers --forwarded-allow-ips='*'"]

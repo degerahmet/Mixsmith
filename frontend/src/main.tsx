@@ -5,7 +5,6 @@ import { BrowserRouter } from "react-router";
 
 import { ApiError } from "./api/client";
 import { App } from "./App";
-import { AuthProvider } from "./components/AuthProvider";
 import "./styles/global.css";
 
 const queryClient = new QueryClient({
@@ -26,9 +25,7 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
+        <App />
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

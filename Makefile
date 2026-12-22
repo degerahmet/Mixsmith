@@ -13,7 +13,7 @@ up: ## Build and start the dev stack in the background
 	$(COMPOSE) up --build -d
 	@echo "Frontend: http://localhost:5173  API docs: http://localhost:8000/docs"
 
-down: ## Stop the dev stack (add v=1 to also delete the database volume)
+down: ## Stop the dev stack (your data in backend/data is kept)
 	$(COMPOSE) down $(if $(v),-v)
 
 logs: ## Follow logs from all services
@@ -38,11 +38,11 @@ format: ## Auto-format backend and frontend code
 migrate: ## Apply database migrations
 	$(BACKEND) alembic upgrade head
 
-revision: ## Create a migration from model changes: make revision m="add projects"
+revision: ## Create a migration from model changes: make revision m="add tracks"
 	@test -n "$(m)" || (echo 'Usage: make revision m="describe the change"' && exit 1)
 	$(BACKEND) alembic revision --autogenerate -m "$(m)"
 
-seed: ## Create a demo user (demo@example.com / demo-password) with sample items
+seed: ## Create a demo project (and the starter kit demo user)
 	$(BACKEND) python -m app.seed
 
 prod-up: ## Build and start the production stack on http://localhost:8080

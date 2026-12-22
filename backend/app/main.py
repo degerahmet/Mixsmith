@@ -10,7 +10,10 @@ from app.core.errors import register_error_handlers
 logger = logging.getLogger(__name__)
 
 TAGS = [
-    {"name": "projects", "description": "Mixing projects, their settings, sessions, and workspaces."},
+    {
+        "name": "projects",
+        "description": "Mixing projects, their settings, sessions, and workspaces.",
+    },
     {"name": "system", "description": "Version and local data locations."},
     {"name": "auth", "description": "Optional accounts (not used by the studio)."},
     {"name": "users", "description": "The current user."},

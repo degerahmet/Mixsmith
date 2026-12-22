@@ -1,24 +1,9 @@
-# Development stack: Postgres, FastAPI with auto reload, and Vite with hot module reload.
-# Values come from .env (copy it from .env.example).
-name: fastapi-react-starter
+# Development stack: FastAPI with auto reload and Vite with hot module reload.
+# Values come from .env (copy it from .env.example). There is no database server:
+# Mixsmith keeps a SQLite file and project workspaces in backend/data on your machine.
+name: mixsmith
 
 services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-app}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 2s
-      timeout: 5s
-      retries: 30
-
   backend:
     build:
       context: ./backend
@@ -26,18 +11,16 @@ services:
         INSTALL_DEV: "true"
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-app}
       SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-change-me-before-deploying}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
-    command: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    command: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-exclude 'data/*'"
     ports:
-      - "8000:8000"
+      # Bound to this machine only: the studio is not meant to be reachable from the network.
+      - "127.0.0.1:8000:8000"
     volumes:
+      # The source mount also carries backend/data (database and workspaces) to the host.
       - ./backend:/app
-    depends_on:
-      db:
-        condition: service_healthy
 
   frontend:
     build:
@@ -46,13 +29,10 @@ services:
     environment:
       API_PROXY_TARGET: http://backend:8000
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     volumes:
       - ./frontend:/app
       # Keep the container's node_modules instead of the (possibly missing) host folder.
       - /app/node_modules
     depends_on:
       - backend
-
-volumes:
-  postgres_data:

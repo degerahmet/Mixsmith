@@ -1,10 +1,6 @@
-import { Link, Outlet } from "react-router";
-
-import { useAuth } from "../hooks/useAuth";
+import { Link, NavLink, Outlet } from "react-router";
 
 export function Layout() {
-  const { isAuthenticated, user, logout } = useAuth();
-
   return (
     <>
       <a href="#main" className="skip-link">
@@ -12,17 +8,17 @@ export function Layout() {
       </a>
       <header className="header">
         <div className="container header-inner">
-          <Link to="/" className="brand">
-            FastAPI React Starter
+          <Link to="/projects" className="brand">
+            Mixsmith
           </Link>
-          {isAuthenticated && (
-            <div className="row">
-              {user && <span className="muted header-email">{user.email}</span>}
-              <button type="button" className="btn" onClick={logout}>
-                Log out
-              </button>
-            </div>
-          )}
+          <nav className="nav" aria-label="Main">
+            <NavLink to="/projects" className="nav-link">
+              Projects
+            </NavLink>
+            <NavLink to="/settings" className="nav-link">
+              Settings
+            </NavLink>
+          </nav>
         </div>
       </header>
       <main id="main" className="container main" tabIndex={-1}>

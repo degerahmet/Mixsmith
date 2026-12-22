@@ -17,7 +17,7 @@ export function useForm<T extends Values>(initial: T, validate: (values: T) => E
       name,
       value: values[name],
       error: errors[name],
-      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
         setValues((current) => ({ ...current, [name]: event.target.value })),
     };
   }
@@ -44,8 +44,4 @@ export function useForm<T extends Values>(initial: T, validate: (values: T) => E
   }
 
   return { values, errors, field, handleSubmit, reset };
-}
-
-export function isEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }

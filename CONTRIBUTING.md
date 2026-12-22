@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve this starter. The goal is a small, readable base, so the best
+Thanks for helping improve Mixsmith. The goal is a small, readable, local-first studio, so the best
 contributions fix bugs, improve clarity, or add something nearly every project needs.
 
 ## Getting set up

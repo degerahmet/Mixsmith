@@ -1,46 +1,31 @@
-# Production-like stack: the backend runs several Uvicorn workers and the frontend is a
-# static build served by nginx, which proxies /api to the backend.
+# Production-like stack: the backend runs Uvicorn and the frontend is a static build
+# served by nginx, which proxies /api to the backend.
 #
 #   docker compose -f docker-compose.prod.yml up --build -d
 #
-# Needs production values in .env: a random SECRET_KEY and your public CORS_ORIGINS.
-name: fastapi-react-starter-prod
+# Data (SQLite database and project workspaces) lives in the mixsmith_data volume.
+# Needs a random SECRET_KEY in .env (the optional account endpoints sign tokens with it).
+name: mixsmith-prod
 
 services:
-  db:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_DB: ${POSTGRES_DB:-app}
-    volumes:
-      - postgres_prod_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
   backend:
     build: ./backend
     restart: unless-stopped
     environment:
       ENVIRONMENT: production
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-app}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
-      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      # SQLite takes one writer at a time; a single worker keeps that simple.
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+    volumes:
+      - mixsmith_data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 10s
-    depends_on:
-      db:
-        condition: service_healthy
 
   frontend:
     build:
@@ -48,10 +33,10 @@ services:
       target: prod
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     depends_on:
       backend:
         condition: service_healthy
 
 volumes:
-  postgres_prod_data:
+  mixsmith_data:
