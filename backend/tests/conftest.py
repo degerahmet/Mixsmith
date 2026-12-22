@@ -51,7 +51,11 @@ def clean_state() -> Iterator[None]:
     with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(table.delete())
-    for folder in (settings.projects_dir, settings.data_dir / "trash"):
+    for folder in (
+        settings.projects_dir,
+        settings.data_dir / "trash",
+        settings.data_dir / "imports",
+    ):
         shutil.rmtree(folder, ignore_errors=True)
 
 

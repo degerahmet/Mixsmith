@@ -10,7 +10,7 @@ import re
 import shutil
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -46,6 +46,13 @@ class Upload:
     stream: BinaryIO
     start_offset_seconds: float = 0.0
     role: str | None = None
+    # Set when the file comes from a project that already has a mix.
+    name: str | None = None
+    gain_db: float = 0.0
+    pan: float = 0.0
+    mute: bool = False
+    solo: bool = False
+    effects: list[Effect] = field(default_factory=list)
 
 
 def originals_dir(project: Project) -> Path:
@@ -181,7 +188,7 @@ def import_tracks(
 
             track = Track(
                 position=position,
-                name=_display_name(upload.filename),
+                name=upload.name or _display_name(upload.filename),
                 role=upload.role,
                 source_filename=Path(upload.filename.replace("\\", "/")).name[:255],
                 stored_filename=stored,
@@ -195,7 +202,11 @@ def import_tracks(
                 file_size=size,
                 sha256=sha256,
                 start_offset_seconds=upload.start_offset_seconds,
-                effects=[],
+                gain_db=upload.gain_db,
+                pan=upload.pan,
+                mute=upload.mute,
+                solo=upload.solo,
+                effects=dump_chain(upload.effects),
             )
             peaks_file = waveform_path(project, track)
             peaks_file.parent.mkdir(parents=True, exist_ok=True)
@@ -252,8 +263,8 @@ def update_track(
     if "effects" in changes:
         changes["effects"] = dump_chain(parse_chain(changes["effects"]))
     sessions.bump_revision(db, track.session, expected_revision)
-    for field, value in changes.items():
-        setattr(track, field, value)
+    for name, value in changes.items():
+        setattr(track, name, value)
     project.updated_at = utcnow()
     db.commit()
     db.refresh(track)

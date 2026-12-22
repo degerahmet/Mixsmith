@@ -6,6 +6,7 @@ from app.api import (
     audio,
     auth,
     feedback,
+    imports,
     items,
     projects,
     renders,
@@ -17,6 +18,7 @@ from app.api import (
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(projects.router)
+api_router.include_router(imports.router)
 api_router.include_router(tracks.router)
 api_router.include_router(renders.router)
 api_router.include_router(revisions.router)
