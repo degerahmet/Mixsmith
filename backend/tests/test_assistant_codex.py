@@ -25,8 +25,11 @@ from app.core.config import settings
 from tests.assistant_helpers import (
     conversations_url,
     create_project,
+    follow,
     fresh_assistant_config,  # noqa: F401 - autouse fixture
+    read,
     send,
+    start,
     types,
 )
 
@@ -306,42 +309,34 @@ def test_streams_a_turn_and_resumes_the_thread(client: TestClient, fake_codex: P
 
     events = send(client, project_id, conversation_id, "Is the vocal loud enough?")
     assert types(events) == [
-        "session_started",
-        "tool_call_started",
-        "tool_call_finished",
-        "text_delta",
-        "message",
-        "done",
+        "tool.started",
+        "tool.completed",
+        "message.delta",
+        "message.completed",
+        "run.completed",
     ]
     thread_id = "01a29f3c-d284-7ee1-87b3-0959ae8f2b73"
-    assert events[0] == {
-        "type": "session_started",
-        "provider": "codex",
-        "model": None,
-        "provider_session_id": thread_id,
-    }
-    assert events[1]["name"] == "get_session"
-    assert events[2]["ok"] is True
-    assert events[4]["text"] == "The vocal sits 2 dB low."
-    assert events[-1] == {
-        "type": "done",
-        "status": "completed",
-        "usage": {"input_tokens": 1200, "output_tokens": 40},
-    }
+    by_type = {event["type"]: event for event in events}
+    assert by_type["run.started"]["inference"] == "cloud"
+    assert by_type["tool.started"]["name"] == "get_session"
+    assert by_type["message.completed"]["text"] == "The vocal sits 2 dB low."
+    assert events[-1]["usage"] == {"input_tokens": 1200, "output_tokens": 40}
 
     first = calls(state)[0]
-    # Codex runs in an empty scratch folder, never inside the project workspace.
+    # Codex runs in a scratch folder with nothing but the skills, never in the workspace.
     workdir = Path(first["cwd"]).resolve()
     assert workdir == (settings.data_dir / "assistant" / "codex" / conversation_id).resolve()
     assert settings.projects_dir.resolve() not in workdir.parents
-    assert list(workdir.iterdir()) == []
+    files = [p.relative_to(workdir) for p in workdir.rglob("*") if p.is_file()]
+    assert files and all(f.parts[:2] == (".agents", "skills") for f in files)
     assert project_id in first["stdin"] and "Is the vocal loud enough?" in first["stdin"]
     assert "Never ask the user to upload or send audio" in first["stdin"]
+    # The MCP server gets the run's tools and limits: this was a question, so no changes.
+    config = next(a for a in first["argv"] if a.startswith("mcp_servers.mixsmith.args="))
+    assert "--max-calls" in config and "--session" in config and "get_session" in config
+    assert "set_track_gain" not in config
 
-    # Saved in the project workspace, with the Codex thread id for the next turn.
-    saved = settings.projects_dir / project_id / "session" / "assistant" / f"{conversation_id}.json"
-    stored = json.loads(saved.read_text())
-    assert stored["provider_session_id"] == thread_id
+    stored = read(client, project_id, conversation_id)
     assert [m["role"] for m in stored["messages"]] == ["user", "assistant"]
     assert stored["messages"][1]["status"] == "completed"
     assert stored["messages"][1]["tool_calls"][0]["name"] == "get_session"
@@ -352,7 +347,10 @@ def test_streams_a_turn_and_resumes_the_thread(client: TestClient, fake_codex: P
     second = calls(state)[1]
     assert second["argv"][:2] == ["exec", "resume"]
     assert thread_id in second["argv"]
-    assert second["stdin"] == "And now?"  # the thread already has the instructions
+    # The thread already has the instructions; the project state is sent fresh.
+    assert "Never ask the user to upload" not in second["stdin"]
+    assert "Current state of the project" in second["stdin"]
+    assert second["stdin"].endswith("And now?")
 
     detail = client.get(f"{conversations_url(project_id)}/{conversation_id}").json()
     assert len(detail["messages"]) == 4
@@ -366,10 +364,10 @@ def test_usage_limit_is_a_structured_error(
     allow_cloud(client)
     project_id, conversation_id = codex_conversation(client)
     events = send(client, project_id, conversation_id, "hi")
-    assert types(events) == ["session_started", "error", "done"]
-    assert events[1]["code"] == "rate_limited"
-    assert events[1]["message"].startswith("You\u2019ve hit your usage limit")
-    assert events[-1]["status"] == "failed"
+    assert types(events) == ["run.failed"]
+    error = events[-1]["error"]
+    assert error["code"] == "rate_limited"
+    assert error["message"].startswith("You\u2019ve hit your usage limit")
     detail = client.get(f"{conversations_url(project_id)}/{conversation_id}").json()
     assert detail["messages"][1]["error"]["code"] == "rate_limited"
 
@@ -381,8 +379,8 @@ def test_crash_reports_stderr(
     allow_cloud(client)
     project_id, conversation_id = codex_conversation(client)
     events = send(client, project_id, conversation_id, "hi")
-    assert types(events) == ["error", "done"]
-    assert "something broke inside codex" in events[0]["message"]
+    assert types(events) == ["run.failed"]
+    assert "something broke inside codex" in events[-1]["error"]["message"]
 
 
 def test_cancel_kills_codex_and_its_children(
@@ -393,16 +391,7 @@ def test_cancel_kills_codex_and_its_children(
     allow_cloud(client)
     project_id, conversation_id = codex_conversation(client)
     url = f"{conversations_url(project_id)}/{conversation_id}"
-    events: list[dict[str, Any]] = []
-
-    def read() -> None:
-        with client.stream("POST", f"{url}/messages", json={"content": "hi"}) as response:
-            for line in response.iter_lines():
-                if line.strip():
-                    events.append(json.loads(line))
-
-    reader = threading.Thread(target=read)
-    reader.start()
+    run = start(client, project_id, conversation_id, "hi")["run"]
     deadline = time.monotonic() + 20
     while not (state / "child.pid").exists() and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -412,11 +401,8 @@ def test_cancel_kills_codex_and_its_children(
 
     started = time.monotonic()
     assert client.post(f"{url}/cancel").json() == {"cancelled": True}
-    reader.join(timeout=15)
-    assert not reader.is_alive()
+    assert follow(client, run)[-1]["type"] == "run.cancelled"
     assert time.monotonic() - started < 10
-    assert types(events)[-1] == "done"
-    assert events[-1]["status"] == "cancelled"
 
     child = int((state / "child.pid").read_text())
     for _ in range(50):
@@ -460,9 +446,8 @@ def test_live_codex_turn(client: TestClient) -> None:
         conversation_id,
         "Call get_session for this project's first session, then tell me its name.",
     )
-    assert events[-1]["type"] == "done", events
-    assert events[-1]["status"] == "completed", events
-    assert any(e["type"] == "tool_call_started" for e in events), events
+    assert events[-1]["type"] == "run.completed", events
+    assert any(e["type"] == "tool.started" for e in events), events
 
 
 def test_codex_mcp_config_starts_the_scoped_server(client: TestClient) -> None:

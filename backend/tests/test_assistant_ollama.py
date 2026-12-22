@@ -8,18 +8,21 @@ import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agents.runtime import get_runtime
 from app.core.config import settings
 from tests.assistant_helpers import (
     conversations_url,
     create_project,
+    follow,
     fresh_assistant_config,  # noqa: F401 - autouse fixture
+    read,
     send,
+    start,
     types,
 )
 
@@ -269,22 +272,24 @@ def test_tool_loop_with_the_real_registry(client: TestClient, ollama: FakeOllama
     ]
     events = send(client, project["id"], conversation_id, "What is in my session?")
     assert types(events) == [
-        "session_started",
-        "tool_call_started",
-        "tool_call_finished",
-        "text_delta",
-        "text_delta",
-        "message",
-        "done",
+        "tool.started",
+        "tool.completed",
+        "message.delta",
+        "message.delta",
+        "message.completed",
+        "run.completed",
     ]
-    assert events[1]["arguments"] == {"project_id": project["id"], "session_id": session_id}
-    assert events[2]["ok"] is True
-    assert events[2]["summary"] == "done (revision 1)"
-    assert events[5]["text"] == "The session has no tracks yet."
-    assert events[6]["usage"] == {"input_tokens": 200, "output_tokens": 40}
+    by_type = {event["type"]: event for event in events}
+    assert by_type["tool.started"]["arguments"]["session_id"] == session_id
+    assert by_type["tool.completed"]["summary"] == "done (revision 1)"
+    assert by_type["message.completed"]["text"] == "The session has no tracks yet."
+    assert by_type["run.completed"]["usage"] == {"input_tokens": 200, "output_tokens": 40}
+    assert by_type["run.started"]["inference"] == "local"
 
     first, second = ollama.requests
-    assert {t["function"]["name"] for t in first["tools"]} >= {"get_session", "set_track_gain"}
+    names = {t["function"]["name"] for t in first["tools"]}
+    assert "get_session" in names
+    assert not names & {"set_track_gain", "apply_eq", "export_audio"}  # it was a question
     assert first["options"]["num_ctx"] == 8192  # the configured limit, below the model's
     assert first["messages"][0]["role"] == "system"
     assert project["id"] in first["messages"][0]["content"]
@@ -293,10 +298,7 @@ def test_tool_loop_with_the_real_registry(client: TestClient, ollama: FakeOllama
     assert result["result"]["name"] == "Main mix"
     assert tool_messages(second)[0]["tool_name"] == "get_session"
 
-    saved = (
-        settings.projects_dir / project["id"] / "session" / "assistant" / f"{conversation_id}.json"
-    )
-    stored = json.loads(saved.read_text())
+    stored = read(client, project["id"], conversation_id)
     assert stored["messages"][1]["content"] == "The session has no tracks yet."
 
     # The next turn replays the conversation as history.
@@ -316,8 +318,7 @@ def test_tools_are_scoped_to_the_project(client: TestClient, ollama: FakeOllama)
         {"content": "I cannot see that project."},
     ]
     events = send(client, project["id"], conversation_id, "Look at the other song")
-    finished = next(e for e in events if e["type"] == "tool_call_finished")
-    assert finished["ok"] is False
+    finished = next(e for e in events if e["type"] == "tool.failed")
     assert finished["error_code"] in ("forbidden", "not_found")
 
 
@@ -330,15 +331,15 @@ def test_invalid_arguments_are_reported_back(client: TestClient, ollama: FakeOll
         {"content": "Sorry, I could not read the session."},
     ]
     events = send(client, project["id"], conversation_id, "hi")
-    finished = [e for e in events if e["type"] == "tool_call_finished"]
+    finished = [e for e in events if e["type"] == "tool.failed"]
     assert [e["error_code"] for e in finished] == [
         "invalid_arguments",
         "invalid_arguments",
         "unknown_tool",
     ]
     assert "session_id" in finished[0]["summary"]
-    assert events[-1]["status"] == "failed"  # three invalid calls in a row end the loop
-    assert events[-2]["code"] == "tool_loop_limit"
+    assert events[-1]["type"] == "run.failed"  # three invalid calls in a row end the loop
+    assert events[-1]["error"]["code"] == "tool_loop_limit"
     assert "no tool named 'delete_everything'" in finished[2]["summary"]
     # Each error went back to the model before its next attempt.
     fed_back = json.loads(tool_messages(ollama.requests[2])[-1]["content"])
@@ -353,46 +354,44 @@ def test_string_arguments_are_parsed(client: TestClient, ollama: FakeOllama) -> 
     )
     ollama.replies = [tool_call("get_session", arguments), {"content": "ok"}]
     events = send(client, project["id"], conversation_id, "hi")
-    assert next(e for e in events if e["type"] == "tool_call_finished")["ok"] is True
+    assert "tool.completed" in types(events)
 
 
 def test_tool_call_written_as_text_is_run(client: TestClient, ollama: FakeOllama) -> None:
     project, conversation_id = setup(client)
-    text_call = json.dumps({"name": "list_projects", "parameters": {}})
+    text_call = json.dumps({"name": "get_session", "parameters": {}})
     ollama.replies = [
         [{"content": "```json\n"}, {"content": text_call}, {"content": "\n```"}],
         {"content": "You have one project."},
     ]
     events = send(client, project["id"], conversation_id, "hi")
     assert types(events) == [
-        "session_started",
-        "tool_call_started",
-        "tool_call_finished",
-        "text_delta",
-        "message",
-        "done",
+        "tool.started",
+        "tool.completed",
+        "message.delta",
+        "message.completed",
+        "run.completed",
     ]
-    assert events[1]["name"] == "list_projects"
+    assert next(e for e in events if e["type"] == "tool.started")["name"] == "get_session"
     # The JSON was held back, not shown as the answer.
-    assert all("list_projects" not in e.get("text", "") for e in events)
+    assert all("get_session" not in e.get("text", "") for e in events)
 
 
 def test_plain_json_answer_is_not_a_tool_call(client: TestClient, ollama: FakeOllama) -> None:
     project, conversation_id = setup(client)
     ollama.replies = [{"content": '{"lufs": -14}'}]
     events = send(client, project["id"], conversation_id, "hi")
-    assert types(events) == ["session_started", "text_delta", "message", "done"]
-    assert events[2]["text"] == '{"lufs": -14}'
+    assert types(events) == ["message.delta", "message.completed", "run.completed"]
+    assert events[-2]["text"] == '{"lufs": -14}'
 
 
 def test_loop_is_bounded(client: TestClient, ollama: FakeOllama) -> None:
     client.patch("/api/assistant/config", json={"ollama": {"max_tool_rounds": 3}})
     project, conversation_id = setup(client)
-    ids = {"project_id": project["id"], "session_id": project["sessions"][0]["id"]}
     ollama.replies = [
-        tool_call("list_projects", {}),
-        tool_call("get_session", ids),
-        tool_call("list_tracks", ids),
+        tool_call("get_session", {}),
+        tool_call("list_tracks", {}),
+        tool_call("get_session", {}),
         {"content": "Here is what I found."},
     ]
     events = send(client, project["id"], conversation_id, "hi")
@@ -401,8 +400,8 @@ def test_loop_is_bounded(client: TestClient, ollama: FakeOllama) -> None:
     assert "Stop using tools" in ollama.requests[-1]["messages"][-1]["content"]
     notice = next(e for e in events if e["type"] == "notice")
     assert "3 tool rounds" in notice["message"]
-    assert events[-2] == {"type": "message", "text": "Here is what I found."}
-    assert events[-1]["status"] == "completed"
+    assert events[-2]["text"] == "Here is what I found."
+    assert events[-1]["type"] == "run.completed"
 
 
 def test_tool_call_budget(client: TestClient, ollama: FakeOllama) -> None:
@@ -418,19 +417,19 @@ def test_tool_call_budget(client: TestClient, ollama: FakeOllama) -> None:
     }
     ollama.replies = [many, {"content": "Done."}]
     events = send(client, project["id"], conversation_id, "hi")
-    assert types(events).count("tool_call_started") == 2
+    assert types(events).count("tool.started") == 2
     assert "2 tool calls" in next(e for e in events if e["type"] == "notice")["message"]
-    assert events[-1]["status"] == "completed"
+    assert events[-1]["type"] == "run.completed"
 
 
 def test_repeated_identical_calls_are_refused(client: TestClient, ollama: FakeOllama) -> None:
     project, conversation_id = setup(client)
-    ollama.replies = [tool_call("list_projects", {}) for _ in range(3)]
+    ollama.replies = [tool_call("get_session", {}) for _ in range(3)]
     ollama.replies.append({"content": "ok"})
     events = send(client, project["id"], conversation_id, "hi")
-    finished = [e for e in events if e["type"] == "tool_call_finished"]
-    assert [e["ok"] for e in finished] == [True, True, False]
-    assert finished[2]["error_code"] == "repeated_call"
+    assert types(events).count("tool.completed") == 2
+    failed = [e for e in events if e["type"] == "tool.failed"]
+    assert [e["error_code"] for e in failed] == ["repeated_call"]
 
 
 # Models without tool support
@@ -440,8 +439,9 @@ def test_model_without_tools_gets_a_snapshot(client: TestClient, ollama: FakeOll
     project, conversation_id = setup(client, model="llama2:7b")
     ollama.replies = [{"content": "Try cutting 200 Hz on the guitar."}]
     events = send(client, project["id"], conversation_id, "Any tips?")
-    assert types(events) == ["session_started", "notice", "text_delta", "message", "done"]
-    assert "does not support tool calling" in events[1]["message"]
+    assert types(events) == ["notice", "message.delta", "message.completed", "run.completed"]
+    notice = next(e for e in events if e["type"] == "notice")
+    assert "does not support tool calling" in notice["message"]
     request = ollama.requests[0]
     assert "tools" not in request
     system = request["messages"][0]["content"]
@@ -458,7 +458,7 @@ def test_tools_refused_by_server_falls_back(client: TestClient, ollama: FakeOlla
         {"content": "Snapshot answer."},
     ]
     events = send(client, project["id"], conversation_id, "hi")
-    assert types(events) == ["session_started", "notice", "text_delta", "message", "done"]
+    assert types(events) == ["notice", "message.delta", "message.completed", "run.completed"]
     assert "tools" in ollama.requests[0]
     assert "tools" not in ollama.requests[1]
 
@@ -487,16 +487,16 @@ def test_old_server_gets_unstreamed_tool_rounds(client: TestClient, ollama: Fake
 def test_missing_model(client: TestClient, ollama: FakeOllama) -> None:
     project, conversation_id = setup(client, model="mistral:7b")
     events = send(client, project["id"], conversation_id, "hi")
-    assert types(events) == ["error", "done"]
-    assert events[0]["code"] == "model_not_found"
-    assert "ollama pull mistral:7b" in events[0]["message"]
+    assert types(events) == ["run.failed"]
+    assert events[-1]["error"]["code"] == "model_not_found"
+    assert "ollama pull mistral:7b" in events[-1]["error"]["message"]
 
 
 def test_no_model_chosen(client: TestClient, ollama: FakeOllama) -> None:
     project = create_project(client, ai_provider="ollama")
     conversation_id = client.post(conversations_url(project["id"]), json={}).json()["id"]
     events = send(client, project["id"], conversation_id, "hi")
-    assert events[0]["code"] == "invalid_request"
+    assert events[-1]["error"]["code"] == "invalid_request"
 
 
 def test_history_is_trimmed_to_the_context_limit(client: TestClient, ollama: FakeOllama) -> None:
@@ -515,7 +515,7 @@ def test_message_too_large_for_the_context(client: TestClient, ollama: FakeOllam
     client.patch("/api/assistant/config", json={"ollama": {"context_tokens": 2048}})
     project, conversation_id = setup(client)
     events = send(client, project["id"], conversation_id, "z" * 8000)
-    assert events[-2]["code"] == "context_overflow"
+    assert events[-1]["error"]["code"] == "context_overflow"
     assert ollama.requests == []
 
 
@@ -531,29 +531,18 @@ def test_cancel_stops_streaming(client: TestClient, ollama: FakeOllama) -> None:
     ollama.chunk_delay = 0.5
     ollama.replies = [[{"content": f"word{i} "} for i in range(40)]]
     url = f"{conversations_url(project['id'])}/{conversation_id}"
-    events: list[dict[str, Any]] = []
-
-    def read() -> None:
-        with client.stream("POST", f"{url}/messages", json={"content": "hi"}) as response:
-            for line in response.iter_lines():
-                if line.strip():
-                    events.append(json.loads(line))
-
-    reader = threading.Thread(target=read)
-    reader.start()
+    run = start(client, project["id"], conversation_id, "hi")["run"]
+    log = get_runtime().events.get(run["id"])
+    assert log is not None
     deadline = time.monotonic() + 10
-    while "text_delta" not in types(events) and time.monotonic() < deadline:
+    while not any(e.type == "message.delta" for e in log.after(0)):
+        assert time.monotonic() < deadline
         time.sleep(0.05)
     started = time.monotonic()
     assert client.post(f"{url}/cancel").json() == {"cancelled": True}
-    reader.join(timeout=10)
-    assert not reader.is_alive()
+    events = follow(client, run)
     assert time.monotonic() - started < 3  # not the 20 s the full reply would take
-    assert events[-1] == {
-        "type": "done",
-        "status": "cancelled",
-        "usage": {"input_tokens": 0, "output_tokens": 0},
-    }
+    assert events[-1]["type"] == "run.cancelled"
     stored = client.get(url).json()["messages"][-1]
     assert stored["status"] == "cancelled"
     assert stored["content"].startswith("word0")
@@ -568,13 +557,8 @@ def test_conversations_list_and_delete(client: TestClient, ollama: FakeOllama) -
     assert listed[0]["message_count"] == 2
     assert listed[0]["provider"] == "ollama"
 
-    path = Path(
-        settings.projects_dir, project["id"], "session", "assistant", f"{conversation_id}.json"
-    )
-    assert path.exists()
     url = f"{conversations_url(project['id'])}/{conversation_id}"
     assert client.delete(url).status_code == 204
-    assert not path.exists()
     assert client.get(url).status_code == 404
     assert client.get(f"{conversations_url(project['id'])}/../../etc").status_code == 404
     assert client.get(f"{conversations_url(project['id'])}/{'a' * 32}").status_code == 404
