@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 
 from pydantic import BaseModel, Field
 
-from app.audio.effects import Effect
+from app.audio.effects import MAX_CHAIN_LENGTH, Effect
 from app.audio.io import MAX_DURATION_SECONDS, AudioInfo
 from app.importers.model import (
     Clip,
@@ -162,6 +162,14 @@ def build(
                 raise ProjectImportError("The project is longer than 4 hours")
             clips.append(fitted)
         gain = track.gain_db + sum(group.gain_db for group in groups)
+        # Only filters and equalizers are rebuilt. They are linear, so the same ones on every
+        # track of a group sound like one on the group.
+        effects = list(track.effects)
+        for group in groups:
+            if len(effects) + len(group.effects) > MAX_CHAIN_LENGTH:
+                note("lost", "effects", f"No room for the effects of {group.name}.", track.name)
+                continue
+            effects += group.effects
         item = PlannedTrack(
             name=track.name,
             pan=track.pan,
@@ -172,7 +180,7 @@ def build(
             clip_count=len(track.clips),
             missing=list(dict.fromkeys(missing)),
             plugins=track.plugins,
-            effects=track.effects,
+            effects=effects,
         )
         if len(clips) == 1 and not missing:
             clip = clips[0]
@@ -199,6 +207,13 @@ def build(
     grouped = [by_key[key].name for key in used_groups]
     if grouped:
         note("changed", "routing", f"Group levels were added to their tracks: {_names(grouped)}.")
+    with_effects = [by_key[key].name for key in used_groups if by_key[key].effects]
+    if with_effects:
+        note(
+            "changed",
+            "effects",
+            f"Group effects were added to their tracks: {_names(with_effects)}.",
+        )
     if project.master_plugins:
         _plugins_lost(project.master_plugins, "Master", note)
     if any(track.pan for track in planned):

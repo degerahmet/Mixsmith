@@ -149,13 +149,14 @@ def add_files(
     before = dict(stage.files)
     try:
         _receive(stage, files)
-        return _inspect(stage, relink)
+        inspection = _inspect(stage, relink)
     except BaseException:
-        for path in stage.files.keys() - before.keys():
-            stage.file(path).unlink(missing_ok=True)
         stage.files = before
         stage.save()
+        _remove_unused(stage)
         raise
+    _remove_unused(stage)
+    return inspection
 
 
 def inspect(import_id: str, relink: dict[str, str]) -> ImportInspection:
@@ -186,17 +187,19 @@ def _receive(stage: _Stage, files: Sequence[Incoming]) -> None:
         if path.suffix.lower() in (".zip", ".dawproject"):
             used += _unpack(stage, path, target, limit - used)
         else:
-            _place(stage, str(path), target)
+            # A file that this replaces stays on disk until the whole addition worked.
+            stage.files[str(path)] = target.name
         if len(stage.files) > MAX_FILES:
             raise ProjectImportError(f"More than {MAX_FILES} files")
     stage.save()
 
 
-def _place(stage: _Stage, path: str, file: Path) -> None:
-    previous = stage.files.get(path)
-    if previous is not None:
-        (stage.folder / previous).unlink(missing_ok=True)
-    stage.files[path] = file.name
+def _remove_unused(stage: _Stage) -> None:
+    """Delete replaced files, and what an addition that failed left behind."""
+    used = {_MANIFEST, *stage.files.values()}
+    for file in stage.folder.iterdir():
+        if file.is_file() and file.name not in used:
+            file.unlink(missing_ok=True)
 
 
 def _unpack(stage: _Stage, path: PurePosixPath, archive: Path, room: int) -> int:
@@ -220,7 +223,7 @@ def _unpack(stage: _Stage, path: PurePosixPath, archive: Path, room: int) -> int
             target = stage.folder / f"{uuid.uuid4().hex}{suffix}"
             file.rename(target)
             added += target.stat().st_size
-            _place(stage, name, target)
+            stage.files[name] = target.name
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         archive.unlink(missing_ok=True)

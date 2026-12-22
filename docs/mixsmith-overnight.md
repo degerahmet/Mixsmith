@@ -43,6 +43,10 @@ Commit `2974335`, Linux, 2026-12-22:
 In one full browser run the separator test failed, because it measured a panel during its
 resize animation. The test now waits for the panel to rest, and passed 8 of 8 repeats under load.
 
+After review of the pull request, two import bugs were fixed: a failed addition could lose a
+file it replaced, and a group's equalizer was dropped. Three new tests failed before the fix;
+`test_imports.py` now has 35 passing tests. CI runs the full suite on that commit.
+
 Real: DSP, files, database, HTTP, browser, and recorded browser output. Simulated: every AI
 model. Not run here: Docker images (no daemon; CI builds the production images), macOS.
 

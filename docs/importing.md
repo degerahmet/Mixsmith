@@ -31,7 +31,7 @@ report lists everything that was kept, changed, or lost, per track.
 | Group volume, mute, solo | Added to the tracks | Added to the tracks | Added to the tracks |
 | Tempo changes | Positions are in seconds | Used to place clips | Used to place clips |
 | Stretched or warped clips | Rebuilt by Mixsmith | Rebuilt by Mixsmith | Rebuilt by Mixsmith |
-| Built-in effects | No | The equalizer, when every band has a Mixsmith counterpart | No |
+| Built-in effects | No | The equalizer, when every band has a Mixsmith counterpart. A group's equalizer is added to its tracks. | No |
 | Plugins, sends, returns, automation | Reported, not carried over | Reported, not carried over | Reported, not carried over |
 | MIDI and instruments | Reported: render them to a stem | The same | The same |
 

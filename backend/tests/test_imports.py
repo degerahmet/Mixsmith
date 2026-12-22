@@ -345,6 +345,34 @@ def test_dawproject_places_clips_and_maps_the_equalizer(client: TestClient) -> N
     assert np.allclose(audio.T, np.tile(keys, 4), atol=1e-6)
 
 
+def test_dawproject_group_equalizer_reaches_its_tracks(client: TestClient) -> None:
+    def equalizer(name: str, hz: int, kind: str) -> str:
+        return f"""<Devices><Equalizer deviceName="{name}" deviceRole="audioFX">
+            <Band type="{kind}" order="4"><Freq unit="hertz" value="{hz}"/>
+              <Gain unit="decibel" value="-6"/></Band></Equalizer></Devices>"""
+
+    def lane(name: str) -> str:
+        return f"""<Lanes track="{name}"><Clips>
+          <Clip time="0" duration="1.0" contentTimeUnit="seconds">
+            <Audio channels="2" duration="1.0" sampleRate="48000">
+              <File path="audio/{name}.wav"/></Audio></Clip></Clips></Lanes>"""
+
+    group = f"""
+    <Track contentType="tracks" id="Bus" name="Bus">
+      <Channel role="regular" id="Bus-channel">{equalizer("Bus EQ", 1000, "bell")}</Channel>
+      {dawproject_track("Kick", channel=equalizer("Kick EQ", 40, "highPass"))}
+      {dawproject_track("Snare")}
+    </Track>"""
+    files = {f"audio/{name}.wav": wav(noise(1.0, channels=2)) for name in ("Kick", "Snare")}
+    data = dawproject(group, lane("Kick") + lane("Snare"), files)
+    body = inspect(client, {"Song.dawproject": data})
+    assert "Group effects were added to their tracks: Bus." in messages(body, "changed")
+    tracks = session_of(client, commit(client, body["id"]))["tracks"]
+    chains = {t["name"]: [effect["type"] for effect in t["effects"]] for t in tracks}
+    # The track's own processing comes first, then the group's.
+    assert chains == {"Kick": ["highpass", "eq"], "Snare": ["eq"]}
+
+
 # Ableton Live
 
 
@@ -429,6 +457,35 @@ def test_missing_audio_is_reported_added_and_relinked(client: TestClient) -> Non
     assert linked["missing"] == []
     result = commit(client, body["id"], relink=relink)
     assert result["track_count"] == 2
+
+
+@pytest.mark.parametrize("failure", ["too large", "unreadable"])
+def test_an_addition_that_fails_changes_nothing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    project = reaper(reaper_track("A", reaper_item("one.wav")))
+    first = wav(sine(200, 1.0))
+    body = inspect(client, {"s.rpp": project, "one.wav": first})
+    folder = imports.imports_root() / body["id"]
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+
+    # The first file replaces one that is there, and the second one fails.
+    second: dict[str, bytes] = {"big.wav": wav(noise(8.0, channels=2))}
+    if failure == "too large":
+        monkeypatch.setattr(settings, "max_upload_mb", 1)
+    else:
+        second = {"other.zip": b"not a zip"}
+    url = f"/api/imports/{body['id']}/files"
+    assert post(client, {"one.wav": wav(sine(900, 1.0)), **second}, url).status_code == 422
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
+
+    # Trying again works, and the replaced file goes.
+    monkeypatch.undo()
+    replacement = wav(sine(900, 1.0))
+    assert post(client, {"one.wav": replacement}, url).status_code < 300
+    assert len(list(folder.iterdir())) == len(before)
+    result = commit(client, body["id"])
+    assert [path.read_bytes() for path in originals(result)] == [replacement]
 
 
 def test_import_without_missing_audio_needs_consent(client: TestClient) -> None:
