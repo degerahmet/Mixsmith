@@ -1,3 +1,5 @@
+import { Button } from "./ui/Button";
+
 interface PaginationProps {
   page: number;
   totalPages: number;
@@ -8,25 +10,25 @@ export function Pagination({ page, totalPages, onPageChange }: PaginationProps) 
   if (totalPages <= 1) return null;
   return (
     <nav className="pagination" aria-label="Pagination">
-      <button
-        type="button"
-        className="btn"
+      <Button
+        variant="ghost"
+        icon="chevron-left"
         disabled={page <= 1}
         onClick={() => onPageChange(page - 1)}
       >
         Previous
-      </button>
-      <span aria-current="page">
-        Page {page} of {totalPages}
+      </Button>
+      <span aria-current="page" className="muted small">
+        Page <span className="tech">{page}</span> of <span className="tech">{totalPages}</span>
       </span>
-      <button
-        type="button"
-        className="btn"
+      <Button
+        variant="ghost"
+        iconEnd="chevron-right"
         disabled={page >= totalPages}
         onClick={() => onPageChange(page + 1)}
       >
         Next
-      </button>
+      </Button>
     </nav>
   );
 }

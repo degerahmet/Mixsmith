@@ -24,6 +24,8 @@ export interface AudioSession {
   sample_rate: number;
   bit_depth: number;
   tempo_bpm: number | null;
+  /** Bumped by every change to the session, its tracks, or its master bus. */
+  revision: number;
   created_at: string;
   updated_at: string;
 }
@@ -321,4 +323,567 @@ export interface Render {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+}
+
+// Assistants (backend/app/agents and app/schemas/assistant.py)
+
+export type ProviderId = "codex" | "ollama";
+export type Inference = "local" | "cloud";
+export type AgentErrorCode =
+  | "not_installed"
+  | "unavailable"
+  | "unsupported_version"
+  | "not_authenticated"
+  | "consent_required"
+  | "rate_limited"
+  | "model_not_found"
+  | "invalid_request"
+  | "context_overflow"
+  | "tool_loop_limit"
+  | "timeout"
+  | "cancelled"
+  | "provider_error";
+
+export interface ProviderInfo {
+  id: ProviderId;
+  name: string;
+  inference: Inference;
+  summary: string;
+  data_notice: string;
+}
+
+export interface ProviderAvailability {
+  available: boolean;
+  installed: boolean;
+  version: string | null;
+  location: string | null;
+  authenticated: boolean | null;
+  auth_method: string | null;
+  error_code: AgentErrorCode | null;
+  message: string | null;
+  capabilities: Record<string, boolean>;
+  checked_at: string;
+}
+
+export interface ProviderStatus {
+  info: ProviderInfo;
+  availability: ProviderAvailability;
+}
+
+export interface CodexConfig {
+  executable: string | null;
+  model: string | null;
+  cloud_consent: boolean;
+  consented_at: string | null;
+  turn_timeout_seconds: number;
+}
+
+export interface OllamaConfig {
+  base_url: string;
+  model: string | null;
+  context_tokens: number;
+  max_tool_rounds: number;
+  max_tool_calls: number;
+  tool_calling: "auto" | "off";
+  temperature: number;
+  request_timeout_seconds: number;
+}
+
+export interface AssistantConfig {
+  codex: CodexConfig;
+  ollama: OllamaConfig;
+  agent: AgentConfig;
+}
+
+export interface AssistantConfigUpdate {
+  codex?: Partial<Omit<CodexConfig, "consented_at">>;
+  ollama?: Partial<OllamaConfig>;
+  agent?: AgentConfig;
+}
+
+export interface AssistantOverview {
+  providers: ProviderStatus[];
+  config: AssistantConfig;
+}
+
+export interface ModelInfo {
+  name: string;
+  display_name: string | null;
+  family: string | null;
+  parameter_size: string | null;
+  size_bytes: number | null;
+  context_length: number | null;
+  supports_tools: boolean | null;
+  is_llama: boolean;
+}
+
+export interface ModelList {
+  provider: ProviderId;
+  supported: boolean;
+  models: ModelInfo[];
+  message: string | null;
+}
+
+export interface ToolCallRecord {
+  call_id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  ok: boolean | null;
+  summary: string | null;
+}
+
+export interface ConversationMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+  status: "completed" | "cancelled" | "failed" | null;
+  tool_calls: ToolCallRecord[];
+  notices: string[];
+  error: { code: AgentErrorCode; message: string } | null;
+}
+
+export interface ConversationSummary {
+  id: string;
+  provider: ProviderId;
+  model: string | null;
+  title: string;
+  message_count: number;
+  running: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  project_id: string;
+  provider: ProviderId;
+  model: string | null;
+  title: string;
+  provider_session_id: string | null;
+  created_at: string;
+  updated_at: string;
+  messages: ConversationMessage[];
+  running: boolean;
+}
+
+export interface ConversationInput {
+  provider?: ProviderId;
+  model?: string;
+  title?: string;
+}
+
+export type AgentEvent =
+  | {
+      type: "session_started";
+      provider: ProviderId;
+      model: string | null;
+      provider_session_id: string | null;
+    }
+  | { type: "text_delta"; text: string }
+  | { type: "message"; text: string }
+  | { type: "tool_call_started"; call_id: string; name: string; arguments: Record<string, unknown> }
+  | {
+      type: "tool_call_finished";
+      call_id: string;
+      name: string;
+      ok: boolean;
+      summary: string;
+      error_code: string | null;
+    }
+  | { type: "notice"; level: "info" | "warning"; message: string }
+  | {
+      type: "error";
+      code: AgentErrorCode;
+      message: string;
+      retryable: boolean;
+      details: Record<string, unknown>;
+    }
+  | {
+      type: "done";
+      status: "completed" | "cancelled" | "failed";
+      usage: { input_tokens: number | null; output_tokens: number | null } | null;
+    };
+
+// Agent orchestration (mirrors app/schemas/agent.py and app/agents/schemas.py)
+
+export type AIProviderMode = "auto" | "local" | "advanced";
+export type ApprovalMode = "review" | "automatic_preview" | "analysis_only";
+export type HardwareProfileName = "low_memory" | "balanced" | "performance";
+export type ExecutionProvider = "deterministic" | "local" | "advanced";
+export type ExecutionPriority = "high" | "normal" | "low";
+export type ExecutionOutcome = "success" | "issues" | "not_applied" | "partial";
+export type TaskComplexity = "trivial" | "simple" | "moderate" | "complex";
+export type TaskCategory =
+  "analysis" | "explanation" | "mixing" | "mastering" | "export" | "preview";
+
+export type ExecutionState =
+  | "pending"
+  | "analyzing"
+  | "classifying"
+  | "routing"
+  | "planning"
+  | "validating"
+  | "awaiting_approval"
+  | "executing"
+  | "evaluating"
+  | "refining"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+/** States in which no worker holds the execution (it is finished or waiting for you). */
+export const RESTING_EXECUTION_STATES: readonly ExecutionState[] = [
+  "awaiting_approval",
+  "completed",
+  "failed",
+  "cancelled",
+];
+
+/** Saved runtime overrides; null means "use the startup default". */
+export interface AgentConfig {
+  mode?: AIProviderMode | null;
+  approval_mode?: ApprovalMode | null;
+  hardware_profile?: HardwareProfileName | null;
+  allow_cloud_escalation?: boolean | null;
+  local_model?: string | null;
+}
+
+export interface AgentExecutionCreate {
+  request: string;
+  session_id?: number;
+  mode?: AIProviderMode;
+  approval_mode?: ApprovalMode;
+  priority?: ExecutionPriority;
+}
+
+export interface TaskClassification {
+  category: TaskCategory;
+  complexity: TaskComplexity;
+  intent: string;
+  deterministic: boolean;
+  needs_mutation: boolean;
+  affected_track_ids: number[];
+  required_analysis: string[];
+  score: number;
+  reasons: string[];
+  features: Record<string, unknown>;
+  unsupported: string | null;
+  source: "rules" | "rules+local_model";
+}
+
+export interface RoutingDecision {
+  provider: ExecutionProvider;
+  model: string | null;
+  mode: AIProviderMode;
+  kind: "initial" | "escalation";
+  escalated_from: ExecutionProvider | null;
+  reason: string;
+  warnings: string[];
+  considered: Record<string, unknown>;
+  decided_at: string;
+}
+
+export interface PlanStep {
+  id: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+  depends_on: string[];
+  purpose: string | null;
+}
+
+export interface ExpectedOutcome {
+  target_lufs: number | null;
+  lufs_tolerance_lu: number;
+  max_true_peak_dbtp: number | null;
+  max_loudness_change_lu: number | null;
+  notes: string | null;
+}
+
+export interface ValidationRequirements {
+  prevent_clipping: boolean;
+  true_peak_ceiling_dbtp: number;
+  preserve_stereo_integrity: boolean;
+  max_crest_factor_drop_db: number;
+  max_unexpected_loudness_change_lu: number;
+  evaluate: boolean;
+}
+
+export interface ApprovalRequirements {
+  required: boolean;
+  reason: string | null;
+  approval_mode: ApprovalMode;
+  session_changing_steps: string[];
+  steps_needing_approval: string[];
+}
+
+export interface ExecutionConstraints {
+  max_steps: number;
+  max_tool_calls: number;
+  timeout_seconds: number;
+  allowed_tools: string[];
+  analysis_window_seconds: number;
+}
+
+export interface AnalysisSummary {
+  scope: string;
+  label: string;
+  metrics: Record<string, unknown>;
+  issues: string[];
+}
+
+export interface ProcessingPlan {
+  id: string;
+  project_id: string;
+  session_id: number;
+  expected_revision: number;
+  request: string;
+  provider: ExecutionProvider;
+  model: string | null;
+  classification: TaskClassification;
+  objective: string;
+  summary: string;
+  analysis: AnalysisSummary[];
+  steps: PlanStep[];
+  expected: ExpectedOutcome;
+  validation: ValidationRequirements;
+  approval: ApprovalRequirements;
+  constraints: ExecutionConstraints;
+  attempt: number;
+  refines: string | null;
+  created_at: string;
+}
+
+export interface ValidationIssue {
+  code: string;
+  message: string;
+  step_id: string | null;
+  field: string | null;
+  severity: "error" | "policy";
+}
+
+export interface ValidationReport {
+  valid: boolean;
+  issues: ValidationIssue[];
+  checked_revision: number | null;
+  order: string[];
+  checked_at: string;
+}
+
+export interface StepResult {
+  step_id: string;
+  tool: string;
+  status: "completed" | "failed" | "skipped" | "cancelled";
+  arguments: Record<string, unknown>;
+  changes_session: boolean;
+  revision_before: number | null;
+  revision_after: number | null;
+  summary: string;
+  result: Record<string, unknown> | null;
+  error: { code: string; message: string } | null;
+  cached: boolean;
+  started_at: string | null;
+  duration_ms: number | null;
+}
+
+export interface EvaluationCheck {
+  name: string;
+  passed: boolean;
+  message: string;
+  measured: number | null;
+  limit: number | null;
+}
+
+/** Technical measurements only: whether targets were met, not whether it sounds better. */
+export interface EvaluationReport {
+  passed: boolean;
+  checks: EvaluationCheck[];
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  regressions: string[];
+  recommend_refinement: boolean;
+  note: string;
+}
+
+export interface ExecutionResult {
+  outcome: ExecutionOutcome;
+  summary: string;
+  model_summary: string | null;
+  applied: boolean;
+  warnings: string[];
+  degraded: boolean;
+  preview_render_id: string | null;
+  reverted_at: string | null;
+}
+
+export interface ExecutionError {
+  code: string;
+  message: string;
+  retryable: boolean;
+  details: Record<string, unknown>;
+}
+
+export interface ExecutionCounters {
+  iterations: number;
+  refinements: number;
+  tool_calls: number;
+  provider_calls: number;
+  escalations: number;
+}
+
+export interface AgentExecutionSummary {
+  id: string;
+  project_id: string;
+  session_id: number | null;
+  request: string;
+  mode: AIProviderMode;
+  approval_mode: ApprovalMode;
+  priority: ExecutionPriority;
+  state: ExecutionState;
+  provider: ExecutionProvider | null;
+  model: string | null;
+  outcome: ExecutionOutcome | null;
+  summary: string | null;
+  created_at: string;
+  finished_at: string | null;
+  duration_ms: number | null;
+}
+
+export interface AgentExecution extends AgentExecutionSummary {
+  classification: TaskClassification | null;
+  routing: RoutingDecision[];
+  analysis: AnalysisSummary[];
+  plan: ProcessingPlan | null;
+  plan_count: number;
+  validation: ValidationReport | null;
+  validation_failures: ValidationReport[];
+  steps: StepResult[];
+  evaluation: EvaluationReport | null;
+  result: ExecutionResult | null;
+  error: ExecutionError | null;
+  counters: ExecutionCounters;
+  base_revision: number | null;
+  output_revision: number | null;
+  revertible: boolean;
+  queue_position: number | null;
+  started_at: string | null;
+  updated_at: string;
+}
+
+export interface AgentExecutionList {
+  items: AgentExecutionSummary[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+export interface ExecutionPlanRead {
+  execution_id: string;
+  state: ExecutionState;
+  plan: ProcessingPlan | null;
+  plans: ProcessingPlan[];
+  validation: ValidationReport | null;
+}
+
+export interface ExecutionRoutingRead {
+  execution_id: string;
+  classification: TaskClassification | null;
+  decisions: RoutingDecision[];
+}
+
+export type ExecutionEventType =
+  | "agent.started"
+  | "agent.queued"
+  | "agent.state.changed"
+  | "agent.analysis.started"
+  | "agent.analysis.completed"
+  | "agent.task.classified"
+  | "agent.provider.selected"
+  | "agent.provider.escalated"
+  | "agent.provider.retry"
+  | "agent.plan.created"
+  | "agent.plan.validated"
+  | "agent.plan.rejected"
+  | "agent.approval.required"
+  | "agent.approval.granted"
+  | "agent.tool.started"
+  | "agent.tool.completed"
+  | "agent.tool.failed"
+  | "agent.render.started"
+  | "agent.render.completed"
+  | "agent.evaluation.completed"
+  | "agent.refinement.started"
+  | "agent.resources.waiting"
+  | "agent.reverted"
+  | "agent.completed"
+  | "agent.failed"
+  | "agent.cancelled";
+
+export interface ExecutionEvent {
+  seq: number;
+  type: ExecutionEventType;
+  execution_id: string;
+  project_id: string;
+  state: ExecutionState;
+  message: string;
+  provider: ExecutionProvider | null;
+  model: string | null;
+  tool: string | null;
+  duration_ms: number | null;
+  progress: number | null;
+  data: Record<string, unknown>;
+  timestamp: string;
+}
+
+export interface ExecutionEventList {
+  execution_id: string;
+  state: ExecutionState;
+  events: ExecutionEvent[];
+  /** Pass as `after` to get only newer events. */
+  last_seq: number;
+}
+
+export interface ModelCapabilities {
+  provider: ProviderId;
+  model: string | null;
+  installed: boolean;
+  structured_output: boolean;
+  tools: boolean | null;
+  thinking: boolean | null;
+  context_length: number | null;
+  size_bytes: number | null;
+  notes: string[];
+}
+
+export interface AgentProviderRoleStatus {
+  role: "local" | "advanced";
+  provider: ProviderId;
+  inference: "local" | "cloud";
+  enabled: boolean;
+  available: boolean;
+  model: string | null;
+  message: string | null;
+  capabilities: ModelCapabilities | null;
+  may_escalate: boolean | null;
+}
+
+export interface EffectiveAgentConfig {
+  mode: AIProviderMode;
+  approval_mode: ApprovalMode;
+  hardware_profile: HardwareProfileName;
+  allow_cloud_escalation: boolean;
+  cloud_consent: boolean;
+  codex_enabled: boolean;
+  local_model: string;
+  keep_alive: string;
+  limits: Record<string, number>;
+  profile: Record<string, unknown>;
+  overrides: AgentConfig;
+}
+
+export interface AgentStatus {
+  config: EffectiveAgentConfig;
+  providers: AgentProviderRoleStatus[];
+  resources: Record<string, unknown>;
+  queue: Record<string, unknown>;
 }

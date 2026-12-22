@@ -20,7 +20,12 @@ dependencies = [
     "pedalboard~=0.9.26",
     "pyloudnorm~=0.2.0",
     "librosa~=1.0",
+    # MCP server (stdio) for external agents such as Codex CLI
+    "fastmcp~=4.2",
 ]
+
+[project.scripts]
+mixsmith-mcp = "app.mcp.server:main"
 
 [project.optional-dependencies]
 dev = [

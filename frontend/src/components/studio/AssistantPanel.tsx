@@ -1,158 +1,828 @@
-import { type KeyboardEvent, type PointerEvent, useRef } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Link } from "react-router";
 
 import type { Suggestion } from "../../audio/suggestions";
-import type { AIProvider } from "../../api/types";
+import { errorMessage } from "../../api/client";
+import type {
+  AIProvider,
+  ConversationMessage,
+  ConversationSummary,
+  ProviderId,
+  Render,
+  ToolCallRecord,
+  Track,
+} from "../../api/types";
+import { collapse, fadeUp, stagger } from "../../design/motion";
+import type { TrackColorInfo } from "../../design/trackColors";
+import {
+  type AssistantAttachment,
+  type LiveTurn,
+  useAssistantChat,
+  useAssistantOverview,
+  useAssistantView,
+  useConversation,
+  useConversations,
+  useCreateConversation,
+  useDeleteConversation,
+} from "../../hooks/useAssistant";
+import { useProject } from "../../hooks/useProjects";
+import { useRenders } from "../../hooks/useStudio";
+import { Composer, type ComposerReference } from "../assistant/Composer";
+import { AssistantContext, type AssistantContextValue, defaultColorOf } from "../assistant/context";
+import { FeedbackControls } from "../assistant/FeedbackControls";
+import {
+  candidateRenderIds,
+  contextLines,
+  PROVIDER_NAMES,
+  parseContext,
+  targetTrackIds,
+} from "../assistant/format";
+import { MessageText } from "../assistant/MessageText";
+import { InferenceBadge, ProviderPicker } from "../assistant/ProviderPicker";
+import { RenderCard } from "../assistant/RenderCard";
+import { ToolCard } from "../assistant/ToolCard";
+import { TrackChip } from "../assistant/TrackChip";
+import { Button, IconButton } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import { AudioLines } from "../ui/Feedback";
+import { Icon, type IconName } from "../ui/Icon";
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
+import "../../styles/assistant.css";
 
-export const ASSISTANT_MIN = 260;
-export const ASSISTANT_MAX = 560;
-
-const PROVIDER_NAMES: Record<AIProvider, string> = {
-  none: "None",
-  codex: "OpenAI Codex CLI",
-  ollama: "Ollama",
-};
+/** View state value for "an empty conversation that starts on send". */
+const NEW = "new";
+const NO_TRACKS: Track[] = [];
+const NO_RENDERS: Render[] = [];
+const MAX_MESSAGE = 8000;
 
 interface AssistantPanelProps {
-  width: number;
+  projectId: string;
   provider: AIProvider;
   suggestions: Suggestion[];
   busyId: string | null;
   error: string | null;
-  onResize: (width: number) => void;
-  onCollapse: () => void;
   onAction: (suggestion: Suggestion) => void;
   onOpenSettings: () => void;
+  /** "panel": the studio side panel. "full": Agent Only, a centered conversation. */
+  variant?: "panel" | "full";
+  /** Shows a collapse button in the panel variant. */
+  onCollapse?: () => void;
+  /** Tracks of the session, for colored mentions, tool cards, and references. */
+  tracks?: Track[];
+  colorOf?: (track: Track) => TrackColorInfo;
+  /** Tracks the studio points the assistant at; sent as text context with each message. */
+  referencedTracks?: Track[];
+  onRemoveReference?: (id: number) => void;
+  /** Track ids a running tool call targets; an empty set when idle. */
+  onProcessingChange?: (trackIds: ReadonlySet<number>) => void;
 }
 
-export function AssistantPanel({
-  width,
+const CREATIVE_PROMPTS: { text: string; icon: IconName }[] = [
+  { text: "Make my vocals warmer", icon: "mic" },
+  { text: "Give the drums more punch", icon: "drum" },
+  { text: "Make this mix sound wider", icon: "waves" },
+  { text: "Master this for release", icon: "gauge" },
+  { text: "Compare my mix with this reference", icon: "headphones" },
+];
+
+// Pieces
+
+function RenderCards({ calls }: { calls: ToolCallRecord[] }) {
+  return (
+    <AssistantContext.Consumer>
+      {({ renders }) => {
+        const seen = new Set<string>();
+        const found: Render[] = [];
+        for (const call of calls) {
+          for (const id of candidateRenderIds(call)) {
+            const render = renders.get(id);
+            if (render && !seen.has(id)) {
+              seen.add(id);
+              found.push(render);
+            }
+          }
+        }
+        if (found.length === 0) return null;
+        return (
+          <div className="ai-renders">
+            {found.map((render) => (
+              <RenderCard key={render.id} render={render} />
+            ))}
+          </div>
+        );
+      }}
+    </AssistantContext.Consumer>
+  );
+}
+
+function ToolList({ calls }: { calls: ToolCallRecord[] }) {
+  if (calls.length === 0) return null;
+  return (
+    <ul className="ai-tools" aria-label="What the assistant did">
+      {calls.map((call) => (
+        <ToolCard key={call.call_id} call={call} />
+      ))}
+    </ul>
+  );
+}
+
+function UserMessage({ content }: { content: string }) {
+  const { attachments, text } = parseContext(content);
+  return (
+    <li className="ai-msg" data-role="user">
+      <span className="visually-hidden">You:</span>
+      <div className="ai-bubble">
+        {text && <MessageText text={text} />}
+        {attachments.length > 0 && <AttachmentChips attachments={attachments} />}
+      </div>
+    </li>
+  );
+}
+
+function AttachmentChips({ attachments }: { attachments: AssistantAttachment[] }) {
+  return (
+    <AssistantContext.Consumer>
+      {({ tracks }) => (
+        <ul className="ai-msg-refs" aria-label="References">
+          {attachments.map((attachment) => {
+            const track =
+              attachment.kind === "track" ? tracks.find((t) => t.id === attachment.id) : undefined;
+            return (
+              <li key={`${attachment.kind}-${attachment.id}`}>
+                {track ? (
+                  <TrackChip track={track} />
+                ) : (
+                  <span className="ai-ref-chip">
+                    <Icon name={attachment.kind === "render" ? "disc" : "music"} size={13} />
+                    <span>{attachment.name}</span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </AssistantContext.Consumer>
+  );
+}
+
+function AssistantMessage({
+  message,
+  conversationId,
+}: {
+  message: ConversationMessage;
+  conversationId: string;
+}) {
+  return (
+    <li className="ai-msg" data-role="assistant">
+      <span className="visually-hidden">Assistant:</span>
+      <ToolList calls={message.tool_calls} />
+      {message.notices.map((notice, index) => (
+        <p key={index} className="ai-notice">
+          <Icon name="info" size={13} />
+          {notice}
+        </p>
+      ))}
+      {message.content && <MessageText text={message.content} />}
+      <RenderCards calls={message.tool_calls} />
+      {message.error && (
+        <p className="ai-error" role="alert">
+          <Icon name="error" size={14} />
+          {message.error.message}
+        </p>
+      )}
+      {message.status === "cancelled" && <p className="ai-notice">Stopped.</p>}
+      {message.status === "completed" && message.content && (
+        <FeedbackControls conversationId={conversationId} messageId={message.id} />
+      )}
+    </li>
+  );
+}
+
+function LiveReply({ turn }: { turn: LiveTurn }) {
+  return (
+    <>
+      <UserMessage content={turn.prompt} />
+      <li className="ai-msg" data-role="assistant" aria-busy={turn.status === "streaming"}>
+        <span className="visually-hidden">Assistant:</span>
+        <ToolList calls={turn.toolCalls} />
+        {turn.notices.map((notice, index) => (
+          <p key={index} className="ai-notice">
+            <Icon name="info" size={13} />
+            {notice}
+          </p>
+        ))}
+        {turn.text ? (
+          <MessageText text={turn.text} />
+        ) : (
+          turn.status === "streaming" && (
+            <p className="ai-thinking">
+              <AudioLines size={16} />
+              <span>Listening to the numbers...</span>
+            </p>
+          )
+        )}
+        <RenderCards calls={turn.toolCalls} />
+        {turn.error && (
+          <p className="ai-error" role="alert">
+            <Icon name="error" size={14} />
+            {turn.error}
+          </p>
+        )}
+      </li>
+    </>
+  );
+}
+
+function Welcome({
+  variant,
+  canSend,
+  onPrompt,
+  children,
+}: {
+  variant: "panel" | "full";
+  canSend: boolean;
+  onPrompt: (text: string) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <motion.div className="ai-welcome" variants={stagger(0.05)} initial="hidden" animate="visible">
+      <motion.span className="ai-welcome-mark" variants={fadeUp} aria-hidden="true">
+        <Icon name="sparkles" size={variant === "full" ? 26 : 20} />
+      </motion.span>
+      <motion.h3 className={variant === "full" ? "type-title" : "type-section"} variants={fadeUp}>
+        What should we shape today?
+      </motion.h3>
+      <motion.p className="muted ai-welcome-lead" variants={fadeUp}>
+        Describe the sound you want. The assistant reads your mix&apos;s measurements and can change
+        gain, pan, and effects with Mixsmith&apos;s tools. It never hears or receives your audio
+        files.
+      </motion.p>
+      {children}
+      <motion.ul className="ai-prompts" variants={stagger(0.04)} aria-label="Suggested requests">
+        {CREATIVE_PROMPTS.map((prompt) => (
+          <motion.li key={prompt.text} variants={fadeUp}>
+            <button
+              type="button"
+              className="ai-prompt"
+              disabled={!canSend}
+              onClick={() => onPrompt(prompt.text)}
+            >
+              <Icon name={prompt.icon} size={16} />
+              <span>{prompt.text}</span>
+            </button>
+          </motion.li>
+        ))}
+      </motion.ul>
+    </motion.div>
+  );
+}
+
+function MixChecks({
+  suggestions,
+  busyId,
+  error,
+  onAction,
+}: {
+  suggestions: Suggestion[];
+  busyId: string | null;
+  error: string | null;
+  onAction: (suggestion: Suggestion) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  if (suggestions.length === 0 && !error) return null;
+  return (
+    <section className="ai-checks" aria-label="Mix checks">
+      <button
+        type="button"
+        className="ai-checks-toggle"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Icon name="activity" size={14} />
+        <span>Mix checks</span>
+        <span className="tag tag-neutral">{suggestions.length}</span>
+        <span className="type-caption muted">rule-based, not AI</span>
+        <Icon name="chevron-down" size={13} className="ai-tool-chevron" />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            id={listId}
+            className="ai-checks-body"
+            variants={collapse}
+            initial="collapsed"
+            animate="expanded"
+            exit="collapsed"
+          >
+            {error && (
+              <p className="ai-error" role="alert">
+                {error}
+              </p>
+            )}
+            <ul className="ai-checks-list" data-lenis-prevent>
+              {suggestions.map((suggestion) => (
+                <li key={suggestion.id} className="ai-check" data-severity={suggestion.severity}>
+                  <Icon name={suggestion.severity === "warning" ? "alert" : "info"} size={14} />
+                  <div>
+                    <p className="type-label">{suggestion.title}</p>
+                    <p className="type-caption muted">{suggestion.detail}</p>
+                    {suggestion.action && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={busyId === suggestion.id}
+                        disabled={busyId !== null}
+                        onClick={() => onAction(suggestion)}
+                      >
+                        {busyId === suggestion.id ? "Working..." : suggestion.action.label}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+}
+
+function HistoryMenu({
+  conversations,
+  currentId,
+  title,
+  disabled,
+  onOpen,
+  onNew,
+  onDelete,
+}: {
+  conversations: ConversationSummary[];
+  currentId: string | null;
+  title: string;
+  disabled: boolean;
+  onOpen: (id: string) => void;
+  onNew: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Menu
+      align="start"
+      trigger={
+        <button
+          type="button"
+          className="ai-history-trigger"
+          aria-label={`Conversation: ${title}. Open history`}
+        >
+          <Icon name="list" size={15} />
+          <span className="ai-history-title">{title}</span>
+          <Icon name="chevron-down" size={13} />
+        </button>
+      }
+    >
+      <MenuItem icon="plus" onSelect={onNew} disabled={disabled}>
+        New conversation
+      </MenuItem>
+      {conversations.length > 0 && <MenuSeparator />}
+      {conversations.length > 0 && <MenuLabel>History</MenuLabel>}
+      {conversations.slice(0, 30).map((c) => (
+        <MenuItem
+          key={c.id}
+          icon={c.id === currentId ? "check" : c.running ? "audio-lines" : "bot"}
+          disabled={disabled && c.id !== currentId}
+          onSelect={() => onOpen(c.id)}
+        >
+          <span className="ai-history-item">
+            <span className="ai-history-item-title">{c.title}</span>
+            <span className="type-caption muted">
+              {PROVIDER_NAMES[c.provider]} ·{" "}
+              {new Date(c.updated_at).toLocaleDateString([], { month: "short", day: "numeric" })}
+              {c.running ? " · replying" : ""}
+            </span>
+          </span>
+        </MenuItem>
+      ))}
+      {currentId && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon="trash" danger onSelect={onDelete} disabled={disabled}>
+            Delete this conversation
+          </MenuItem>
+        </>
+      )}
+    </Menu>
+  );
+}
+
+/** Keeps the log pinned to the bottom only while the user is already there. */
+function useStickToBottom(resetKey: string | null) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element) element.scrollTop = element.scrollHeight;
+    atBottom.current = true;
+  }, [resetKey]);
+
+  useEffect(() => {
+    const element = scroller.current;
+    const inner = content.current;
+    if (!element || !inner) return;
+    const onScroll = () => {
+      atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+    };
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) element.scrollTop = element.scrollHeight;
+    });
+    element.addEventListener("scroll", onScroll, { passive: true });
+    observer.observe(inner);
+    observer.observe(element);
+    return () => {
+      element.removeEventListener("scroll", onScroll);
+      observer.disconnect();
+    };
+  }, []);
+
+  return { scroller, content };
+}
+
+// The panel
+
+export function AssistantPanel(props: AssistantPanelProps) {
+  const project = useProject(props.projectId);
+  const tracks = props.tracks ?? NO_TRACKS;
+  const sessionId = tracks[0]?.session_id ?? project.data?.sessions[0]?.id ?? null;
+  return sessionId === null ? (
+    <PanelView {...props} renders={NO_RENDERS} />
+  ) : (
+    <WithRenders {...props} sessionId={sessionId} />
+  );
+}
+
+function WithRenders(props: AssistantPanelProps & { sessionId: number }) {
+  const renders = useRenders(props.projectId, props.sessionId);
+  return <PanelView {...props} renders={renders.data ?? NO_RENDERS} />;
+}
+
+function PanelView({
+  projectId,
   provider,
   suggestions,
   busyId,
   error,
-  onResize,
-  onCollapse,
   onAction,
   onOpenSettings,
-}: AssistantPanelProps) {
-  const drag = useRef<{ x: number; width: number } | null>(null);
+  variant = "panel",
+  onCollapse,
+  tracks = NO_TRACKS,
+  colorOf = defaultColorOf,
+  referencedTracks = NO_TRACKS,
+  onRemoveReference,
+  onProcessingChange,
+  renders,
+}: AssistantPanelProps & { renders: Render[] }) {
+  const headingId = useId();
+  const [view, update] = useAssistantView(projectId);
+  const overview = useAssistantOverview();
+  const conversations = useConversations(projectId);
+  const create = useCreateConversation(projectId);
+  const remove = useDeleteConversation(projectId);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  function startDrag(event: PointerEvent<HTMLDivElement>) {
-    drag.current = { x: event.clientX, width };
-    event.currentTarget.setPointerCapture(event.pointerId);
+  const projectProvider: ProviderId | null = provider === "none" ? null : provider;
+  const newProvider = view.provider ?? projectProvider;
+  const latest = conversations.data?.find((c) => c.provider === newProvider)?.id ?? null;
+  const conversationId = view.conversationId === NEW ? null : (view.conversationId ?? latest);
+  const conversation = useConversation(projectId, conversationId);
+  const chat = useAssistantChat(projectId, conversationId);
+
+  const openProvider = conversation.data?.provider ?? (conversationId ? null : newProvider);
+  const openModel = conversation.data ? conversation.data.model : view.model;
+  const consent = overview.data?.config.codex.cloud_consent ?? true;
+  const needsConsent = openProvider === "codex" && !consent;
+  const remoteRunning = !chat.live && (conversation.data?.running ?? false);
+  const replying = chat.streaming || remoteRunning;
+
+  const blocked = !openProvider
+    ? conversationId
+      ? null
+      : "Choose an assistant first"
+    : needsConsent
+      ? "Codex needs your OK in Settings"
+      : null;
+
+  // Track ids a running tool call is working on, for the studio to highlight.
+  const processingRef = useRef(onProcessingChange);
+  useLayoutEffect(() => {
+    processingRef.current = onProcessingChange;
+  }, [onProcessingChange]);
+  const processingKey = (chat.live?.toolCalls ?? [])
+    .filter((call) => call.ok === null)
+    .flatMap((call) => targetTrackIds(call.arguments))
+    .sort((a, b) => a - b)
+    .join(",");
+  useEffect(() => {
+    const ids = processingKey ? processingKey.split(",").map(Number) : [];
+    processingRef.current?.(new Set(ids));
+  }, [processingKey]);
+  useEffect(() => () => processingRef.current?.(new Set()), []);
+
+  const context = useMemo<AssistantContextValue>(
+    () => ({
+      projectId,
+      tracks,
+      colorOf,
+      renders: new Map(renders.map((r) => [r.id, r])),
+    }),
+    [projectId, tracks, colorOf, renders],
+  );
+
+  // References: the studio's tracks plus the ones attached here.
+  const references: ComposerReference[] = [];
+  const seen = new Set<string>();
+  for (const track of referencedTracks) {
+    seen.add(`track-${track.id}`);
+    references.push({
+      attachment: { kind: "track", id: track.id, name: track.name },
+      track,
+      onRemove: () => onRemoveReference?.(track.id),
+    });
+  }
+  for (const attachment of view.attachments) {
+    const key = `${attachment.kind}-${attachment.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    references.push({
+      attachment,
+      track: attachment.kind === "track" ? tracks.find((t) => t.id === attachment.id) : undefined,
+      onRemove: () =>
+        update({
+          attachments: view.attachments.filter(
+            (a) => !(a.kind === attachment.kind && a.id === attachment.id),
+          ),
+        }),
+    });
   }
 
-  function moveDrag(event: PointerEvent<HTMLDivElement>) {
-    if (!drag.current) return;
-    // The panel sits on the right, so dragging left makes it wider.
-    const next = drag.current.width + (drag.current.x - event.clientX);
-    onResize(Math.min(ASSISTANT_MAX, Math.max(ASSISTANT_MIN, next)));
+  async function send(override?: string) {
+    const text = (override ?? view.draft).trim();
+    if (!text || replying || blocked) return;
+    setStartError(null);
+    let id = conversationId;
+    if (!id) {
+      if (!newProvider) return;
+      try {
+        id = (
+          await create.mutateAsync({
+            provider: newProvider,
+            ...(view.model ? { model: view.model } : {}),
+          })
+        ).id;
+        update({ conversationId: id });
+      } catch (caught) {
+        setStartError(errorMessage(caught));
+        return;
+      }
+    }
+    const context = contextLines(references.map((r) => r.attachment));
+    const content = (context ? `${text}\n\n${context}` : text).slice(0, MAX_MESSAGE);
+    const previous = { draft: view.draft, attachments: view.attachments };
+    update({ draft: override === undefined ? "" : view.draft, attachments: [] });
+    // Give the text back if the reply could not start, so nothing typed is lost.
+    if (!(await chat.send(content, id))) update(previous);
   }
 
-  function keyResize(event: KeyboardEvent<HTMLDivElement>) {
-    const step = event.shiftKey ? 48 : 16;
-    if (event.key === "ArrowLeft") onResize(Math.min(ASSISTANT_MAX, width + step));
-    else if (event.key === "ArrowRight") onResize(Math.max(ASSISTANT_MIN, width - step));
-    else return;
-    event.preventDefault();
+  function startNew() {
+    update({ conversationId: NEW });
   }
+
+  async function deleteCurrent() {
+    if (!conversationId) return;
+    try {
+      await remove.mutateAsync(conversationId);
+      update({ conversationId: NEW });
+      setConfirmDelete(false);
+    } catch (caught) {
+      setStartError(errorMessage(caught));
+      setConfirmDelete(false);
+    }
+  }
+
+  const messages = conversation.data?.messages ?? [];
+  const empty = messages.length === 0 && !chat.live;
+  const shownError = startError ?? chat.error;
+  const { scroller, content } = useStickToBottom(conversationId);
+  const title = conversation.data?.title ?? "New conversation";
+
+  const status = replying
+    ? "The assistant is replying"
+    : chat.error
+      ? "The reply could not finish"
+      : "";
+
+  const picker = (
+    <ProviderPicker
+      provider={openProvider ?? newProvider}
+      model={openModel}
+      onChange={(nextProvider, nextModel) =>
+        update({ provider: nextProvider, model: nextModel, conversationId: NEW })
+      }
+    />
+  );
+
+  const history = (
+    <HistoryMenu
+      conversations={conversations.data ?? []}
+      currentId={conversationId}
+      title={title}
+      disabled={false}
+      onOpen={(id) => update({ conversationId: id })}
+      onNew={startNew}
+      onDelete={() => setConfirmDelete(true)}
+    />
+  );
 
   return (
-    <aside className="assistant" style={{ width }} aria-labelledby="assistant-heading">
-      <div
-        className="resizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize assistant panel"
-        aria-valuemin={ASSISTANT_MIN}
-        aria-valuemax={ASSISTANT_MAX}
-        aria-valuenow={width}
-        tabIndex={0}
-        onPointerDown={startDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={() => (drag.current = null)}
-        onKeyDown={keyResize}
-      />
-      <header className="panel-header">
-        <h2 id="assistant-heading" className="panel-title">
-          Assistant
-        </h2>
-        <button
-          type="button"
-          className="btn btn-small btn-icon"
-          aria-label="Collapse assistant"
-          onClick={onCollapse}
-        >
-          ›
-        </button>
-      </header>
-
-      <div className="assistant-body">
-        <section aria-labelledby="chat-heading" className="assistant-section">
-          <h3 id="chat-heading" className="section-label">
-            Conversation
-          </h3>
-          <div className="chat-placeholder">
-            <p className="status-title">No conversation yet</p>
-            <p className="muted">
-              Chat with Codex CLI or a local Ollama model is not connected yet. Provider for this
-              project: <strong>{PROVIDER_NAMES[provider]}</strong>.
-            </p>
-            <button type="button" className="btn btn-small" onClick={onOpenSettings}>
-              Choose provider
-            </button>
+    <AssistantContext.Provider value={context}>
+      <section
+        className="ai-panel"
+        data-variant={variant}
+        aria-labelledby={headingId}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && replying && !event.defaultPrevented) {
+            event.preventDefault();
+            void chat.cancel();
+          }
+        }}
+      >
+        <header className="ai-header">
+          <div className="ai-header-row">
+            <h2 id={headingId} className={variant === "full" ? "visually-hidden" : "ai-title"}>
+              <Icon name="sparkles" size={16} />
+              Assistant
+            </h2>
+            {variant === "full" && history}
+            <span className="ai-spacer" />
+            {openProvider && variant === "panel" && <InferenceBadge provider={openProvider} />}
+            {variant === "full" && picker}
+            <IconButton icon="plus" label="New conversation" size="sm" onClick={startNew} />
+            {variant === "panel" && onCollapse && (
+              <IconButton
+                icon="chevron-right"
+                label="Collapse assistant"
+                size="sm"
+                onClick={onCollapse}
+              />
+            )}
           </div>
-        </section>
-
-        <section aria-labelledby="actions-heading" className="assistant-section">
-          <h3 id="actions-heading" className="section-label">
-            Suggested actions
-          </h3>
-          <p className="panel-hint">Rule-based checks of the measurements, not AI.</p>
-          {error && (
-            <p className="form-error" role="alert">
-              {error}
-            </p>
+          {variant === "panel" && (
+            <div className="ai-header-row ai-header-sub">
+              {history}
+              <span className="ai-spacer" />
+              {picker}
+            </div>
           )}
-          {suggestions.length === 0 ? (
-            <p className="muted small">Import audio to get suggestions.</p>
-          ) : (
-            <ul className="suggestions">
-              {suggestions.map((suggestion) => (
-                <li key={suggestion.id} className="suggestion" data-severity={suggestion.severity}>
-                  <p className="suggestion-title">{suggestion.title}</p>
-                  <p className="suggestion-detail">{suggestion.detail}</p>
-                  {suggestion.action && (
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      disabled={busyId !== null}
-                      onClick={() => onAction(suggestion)}
-                    >
-                      {busyId === suggestion.id ? "Working..." : suggestion.action.label}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+        </header>
 
-      <form className="composer" onSubmit={(event) => event.preventDefault()}>
-        <label htmlFor="assistant-input" className="visually-hidden">
-          Message the assistant
-        </label>
-        <textarea
-          id="assistant-input"
-          rows={2}
-          disabled
-          placeholder="Ask about your mix (available once an assistant is connected)"
-        />
-        <button type="submit" className="btn btn-small btn-primary" disabled>
-          Send
-        </button>
-      </form>
-    </aside>
+        <div className="visually-hidden" role="status" aria-live="polite">
+          {status}
+        </div>
+
+        <div className="ai-scroll" ref={scroller} data-lenis-prevent>
+          <div className="ai-column" ref={content}>
+            {needsConsent && (
+              <div className="ai-banner" role="note">
+                <Icon name="alert" size={16} />
+                <p>
+                  Codex runs in OpenAI&apos;s cloud. It starts only after you allow it in{" "}
+                  <Link to="/settings">Settings</Link>. Audio files are never sent.
+                </p>
+              </div>
+            )}
+            {empty ? (
+              <Welcome
+                variant={variant}
+                canSend={!blocked && !replying}
+                onPrompt={(text) => void send(text)}
+              >
+                {!newProvider && !conversationId && (
+                  <div className="ai-banner" role="note">
+                    <Icon name="bot" size={16} />
+                    <p>
+                      Pick Ollama (runs on this machine) or Codex CLI (cloud) above, or set the
+                      project&apos;s assistant.
+                    </p>
+                    <Button size="sm" variant="secondary" onClick={onOpenSettings}>
+                      Project settings
+                    </Button>
+                  </div>
+                )}
+              </Welcome>
+            ) : (
+              <ol className="ai-log" aria-busy={replying} aria-label="Conversation">
+                {messages.map((message) =>
+                  message.role === "user" ? (
+                    <UserMessage key={message.id} content={message.content} />
+                  ) : (
+                    <AssistantMessage
+                      key={message.id}
+                      message={message}
+                      conversationId={conversationId ?? ""}
+                    />
+                  ),
+                )}
+                {chat.live && <LiveReply turn={chat.live} />}
+                {remoteRunning && (
+                  <li className="ai-msg" data-role="assistant">
+                    <p className="ai-thinking">
+                      <AudioLines size={16} />
+                      <span>A reply is still running.</span>
+                    </p>
+                  </li>
+                )}
+              </ol>
+            )}
+            {shownError && (
+              <p className="ai-error" role="alert">
+                <Icon name="error" size={14} />
+                {shownError}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="ai-dock">
+          <div className="ai-column">
+            <MixChecks
+              suggestions={suggestions}
+              busyId={busyId}
+              error={error}
+              onAction={onAction}
+            />
+            <Composer
+              value={view.draft}
+              onChange={(draft) => update({ draft })}
+              onSubmit={() => void send()}
+              onStop={() => void chat.cancel()}
+              streaming={replying}
+              blocked={blocked}
+              busy={create.isPending}
+              placeholder={
+                openProvider
+                  ? `Ask ${PROVIDER_NAMES[openProvider]} to shape your sound`
+                  : "Choose an assistant to start"
+              }
+              references={references}
+              attachableTracks={tracks}
+              attachableRenders={renders.filter((r) => r.status === "done")}
+              onAttach={(attachment) => update({ attachments: [...view.attachments, attachment] })}
+            />
+            {openProvider === "codex" && variant === "full" && (
+              <p className="type-caption muted ai-dock-note">
+                Messages and tool results go to OpenAI. Audio files never do.
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <Dialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title="Delete this conversation?"
+        description="The saved conversation is removed from this project. Mixer changes it made stay."
+        size="sm"
+        footer={
+          <>
+            <Button onClick={() => setConfirmDelete(false)}>Keep it</Button>
+            <Button
+              variant="danger"
+              icon="trash"
+              loading={remove.isPending}
+              onClick={() => void deleteCurrent()}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="muted">&ldquo;{title}&rdquo;</p>
+      </Dialog>
+    </AssistantContext.Provider>
   );
 }

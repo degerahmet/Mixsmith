@@ -5,6 +5,8 @@ import type { AIProvider, BitDepth, ExportFormat, ProjectSettings, SampleRate } 
 import { type Errors, useForm } from "../hooks/useForm";
 import { useUpdateProjectSettings } from "../hooks/useProjects";
 import { InputField, SelectField } from "./FormField";
+import { Button } from "./ui/Button";
+import { Icon } from "./ui/Icon";
 
 type SettingsValues = {
   sample_rate: string;
@@ -131,11 +133,12 @@ export function ProjectSettingsForm({
         </p>
       )}
       <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={update.isPending}>
+        <Button type="submit" variant="primary" loading={update.isPending}>
           {update.isPending ? "Saving..." : "Save settings"}
-        </button>
+        </Button>
         {saved && (
-          <span className="muted" role="status">
+          <span className="saved-note" role="status">
+            <Icon name="check" size={15} />
             Saved
           </span>
         )}

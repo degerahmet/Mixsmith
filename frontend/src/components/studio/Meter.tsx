@@ -1,5 +1,6 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
+import { CLIP_DB } from "../../audio/activity";
 import type { Level } from "../../audio/engine";
 import { useAnimationFrame } from "../../audio/usePlayback";
 
@@ -22,14 +23,20 @@ interface MeterProps {
   label: string;
   /** Show the held peak as a number under the bars. */
   showPeak?: boolean;
+  /**
+   * Show a clip indicator that latches on the first peak at or above -0.1 dBFS and stays
+   * lit until the user clicks it.
+   */
+  clipLatch?: boolean;
 }
 
 /**
  * Stereo peak meter fed from real Web Audio analysers. Bars show peak (solid) and RMS
  * (bright core); a marker holds the highest peak briefly. It writes straight to the
- * DOM each frame instead of re-rendering React at 60 fps.
+ * DOM each frame instead of re-rendering React at 60 fps. The clip latch re-renders only
+ * when it changes state.
  */
-export function Meter({ read, active, label, showPeak = false }: MeterProps) {
+export function Meter({ read, active, label, showPeak = false, clipLatch = false }: MeterProps) {
   const bars = useRef<(HTMLSpanElement | null)[]>([]);
   const cores = useRef<(HTMLSpanElement | null)[]>([]);
   const holds = useRef<(HTMLSpanElement | null)[]>([]);
@@ -38,11 +45,14 @@ export function Meter({ read, active, label, showPeak = false }: MeterProps) {
     { db: -Infinity, at: 0 },
     { db: -Infinity, at: 0 },
   ]);
+  const [clipped, setClipped] = useState(false);
+  const latched = useRef(false);
 
   useAnimationFrame(() => {
     const levels = read();
     const now = performance.now();
     let loudest = -Infinity;
+    let peak = -Infinity;
     levels.forEach((level, index) => {
       const hold = held.current[index]!;
       if (level.peakDb >= hold.db || now - hold.at > HOLD_MS) {
@@ -50,6 +60,7 @@ export function Meter({ read, active, label, showPeak = false }: MeterProps) {
         hold.at = now;
       }
       loudest = Math.max(loudest, hold.db);
+      peak = Math.max(peak, level.peakDb);
       const bar = bars.current[index];
       const core = cores.current[index];
       const marker = holds.current[index];
@@ -67,11 +78,15 @@ export function Meter({ read, active, label, showPeak = false }: MeterProps) {
       peakText.current.textContent = Number.isFinite(loudest) ? loudest.toFixed(1) : "-inf";
       peakText.current.dataset.clip = loudest >= 0 ? "true" : "false";
     }
+    if (clipLatch && !latched.current && peak >= CLIP_DB) {
+      latched.current = true;
+      setClipped(true);
+    }
   }, active);
 
   return (
-    <div className="meter" role="img" aria-label={`${label} level meter`}>
-      <div className="meter-bars">
+    <div className="meter">
+      <div className="meter-bars" role="img" aria-label={`${label} level meter`}>
         {[0, 1].map((index) => (
           <span key={index} className="meter-channel">
             <span className="meter-bar" ref={(node) => void (bars.current[index] = node)} />
@@ -85,6 +100,22 @@ export function Meter({ read, active, label, showPeak = false }: MeterProps) {
         ))}
       </div>
       {showPeak && <span className="meter-peak" ref={peakText} aria-hidden="true" />}
+      {clipLatch && (
+        <button
+          type="button"
+          className="meter-clip"
+          data-clipped={clipped || undefined}
+          aria-label={clipped ? `${label} clipped. Reset clip indicator` : `${label}: no clipping`}
+          title={clipped ? "Clipped. Click to reset" : "No clipping"}
+          disabled={!clipped}
+          onClick={() => {
+            latched.current = false;
+            setClipped(false);
+          }}
+        >
+          CLIP
+        </button>
+      )}
     </div>
   );
 }

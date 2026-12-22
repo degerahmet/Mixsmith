@@ -4,13 +4,14 @@ A local-first, open-source AI mixing and mastering studio. Import your audio and
 
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 
-> **Status: early foundation.** Projects, sessions, local workspaces, and the audio engine (import, analysis, effects, offline rendering) work through the API. The studio UI for the engine, AI assistants, and the MCP server are next (see [AGENTS.md](AGENTS.md#roadmap-next-foundations)).
+> **Status: early foundation.** Projects, sessions, local workspaces, and the audio engine (import, analysis, effects, offline rendering) work through the API. A local stdio MCP server exposes the engine to agents such as Codex CLI ([docs/mcp](docs/mcp/README.md)). The studio UI for the engine and AI assistants are next (see [AGENTS.md](AGENTS.md#roadmap-next-foundations)).
 
 ## Features
 
 - Projects with create, open, rename, and delete
 - A workspace folder per project on your disk: `originals/`, `references/`, `previews/`, `exports/`, `session/`
 - Project settings: sample rate, bit depth, loudness target (LUFS), true peak ceiling, export format, AI assistant (none, Codex CLI, or Ollama)
+- AI assistant chat in the studio: a local Llama model through Ollama (nothing leaves your machine), or your installed OpenAI Codex CLI with the login it already has (cloud, opt-in; it sees measurements and settings, never audio). See [docs/assistants.md](docs/assistants.md).
 - Audio sessions per project, such as a main mix and a radio edit
 - Audio import of WAV, FLAC, MP3, and AIFF files and stems, with validation, start offsets for alignment, and waveform overviews
 - Analysis: integrated loudness (LUFS), loudness range, RMS, sample and true peak, crest factor, spectrum, clipping, stereo correlation, silence, and frequency masking between tracks

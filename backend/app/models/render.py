@@ -41,6 +41,11 @@ class Render(Base):
     # File name inside previews/ or exports/, set once the render has finished.
     file_name: Mapped[str | None] = mapped_column(String(255))
     error: Mapped[str | None] = mapped_column(Text)
+    # Process that runs the render. The API and the MCP server are separate processes, so
+    # a render is only marked interrupted when the process that owns it has gone.
+    worker_pid: Mapped[int | None] = mapped_column(Integer)
+    # Session revision the render was taken from.
+    session_revision: Mapped[int | None] = mapped_column(Integer)
     mix: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # app.audio.analysis.AnalysisReport of the rendered file.
     analysis: Mapped[dict[str, Any] | None] = mapped_column(JSON)

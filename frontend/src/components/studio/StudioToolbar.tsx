@@ -1,25 +1,13 @@
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { Link } from "react-router";
 
-import type { PlaybackEngine } from "../../audio/engine";
-import { formatTime } from "../../audio/format";
-import { useAnimationFrame } from "../../audio/usePlayback";
 import { AUDIO_ACCEPT, renderFileUrl } from "../../api/audio";
 import { errorMessage } from "../../api/client";
 import type { AudioSession, Render } from "../../api/types";
-
-function TimeDisplay({ engine, duration }: { engine: PlaybackEngine; duration: number }) {
-  const current = useRef<HTMLSpanElement | null>(null);
-  useAnimationFrame(() => {
-    if (current.current) current.current.textContent = formatTime(engine.position);
-  });
-  return (
-    <span className="time" aria-label="Playback position">
-      <span ref={current}>0:00.000</span>
-      <span className="time-total"> / {formatTime(duration)}</span>
-    </span>
-  );
-}
+import { Button, ButtonLink, IconButton } from "../ui/Button";
+import { AudioLines } from "../ui/Feedback";
+import { Icon } from "../ui/Icon";
+import { Tooltip } from "../ui/Tooltip";
 
 interface StudioToolbarProps {
   projectId: string;
@@ -27,10 +15,6 @@ interface StudioToolbarProps {
   sessions: AudioSession[];
   sessionId: number;
   onSessionChange: (id: number) => void;
-  engine: PlaybackEngine;
-  playing: boolean;
-  duration: number;
-  canPlay: boolean;
   importing: boolean;
   onImport: (files: File[]) => void;
   exportRender: Render | undefined;
@@ -38,20 +22,23 @@ interface StudioToolbarProps {
   canExport: boolean;
   onExport: () => void;
   onOpenSettings: () => void;
-  assistantOpen: boolean;
-  onToggleAssistant: () => void;
+  /** Agent Only: full-size conversation with a channel rail. */
+  agentMode: boolean;
+  onToggleAgent: () => void;
+  /** The workspace View menu (left out on narrow screens). */
+  viewMenu?: ReactNode;
 }
 
+/**
+ * Project header: where you are, the session, the project-wide actions, the layout (View
+ * menu and Agent Only), and the link to mastering.
+ */
 export function StudioToolbar({
   projectId,
   projectName,
   sessions,
   sessionId,
   onSessionChange,
-  engine,
-  playing,
-  duration,
-  canPlay,
   importing,
   onImport,
   exportRender,
@@ -59,8 +46,9 @@ export function StudioToolbar({
   canExport,
   onExport,
   onOpenSettings,
-  assistantOpen,
-  onToggleAssistant,
+  agentMode,
+  onToggleAgent,
+  viewMenu,
 }: StudioToolbarProps) {
   const fileInput = useRef<HTMLInputElement | null>(null);
   const exporting = exportRender?.status === "queued" || exportRender?.status === "running";
@@ -68,52 +56,32 @@ export function StudioToolbar({
   return (
     <header className="toolbar">
       <div className="toolbar-group toolbar-left">
-        <Link to="/projects" className="brand" aria-label="Mixsmith, back to projects">
-          Mixsmith
-        </Link>
-        <span className="toolbar-divider" aria-hidden="true" />
-        <h1 className="toolbar-title" title={projectName}>
-          {projectName}
-        </h1>
-        {sessions.length > 1 ? (
-          <select
-            className="toolbar-select"
-            aria-label="Session"
-            value={sessionId}
-            onChange={(event) => onSessionChange(Number(event.target.value))}
-          >
-            {sessions.map((session) => (
-              <option key={session.id} value={session.id}>
-                {session.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="toolbar-session">{sessions[0]?.name}</span>
-        )}
-      </div>
-
-      <div className="toolbar-group transport" role="group" aria-label="Transport">
-        <button
-          type="button"
-          className="btn btn-icon"
-          aria-label="Stop"
-          disabled={!canPlay}
-          onClick={() => engine.stop()}
-        >
-          <span className="icon-stop" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="btn btn-icon btn-play"
-          aria-label={playing ? "Pause" : "Play"}
-          aria-keyshortcuts="Space"
-          disabled={!canPlay}
-          onClick={() => (playing ? engine.pause() : void engine.play())}
-        >
-          <span className={playing ? "icon-pause" : "icon-play"} aria-hidden="true" />
-        </button>
-        <TimeDisplay engine={engine} duration={duration} />
+        <Tooltip content="All projects" side="bottom">
+          <Link to="/projects" className="toolbar-home" aria-label="Back to projects">
+            <Icon name="chevron-left" size={18} />
+          </Link>
+        </Tooltip>
+        <div className="toolbar-heading">
+          <h1 className="toolbar-title" title={projectName}>
+            {projectName}
+          </h1>
+          {sessions.length > 1 ? (
+            <select
+              className="toolbar-select"
+              aria-label="Session"
+              value={sessionId}
+              onChange={(event) => onSessionChange(Number(event.target.value))}
+            >
+              {sessions.map((session) => (
+                <option key={session.id} value={session.id}>
+                  {session.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="toolbar-session">{sessions[0]?.name}</span>
+          )}
+        </div>
       </div>
 
       <div className="toolbar-group toolbar-right">
@@ -129,49 +97,67 @@ export function StudioToolbar({
             if (files.length > 0) onImport(files);
           }}
         />
-        <button
-          type="button"
-          className="btn"
-          disabled={importing}
+        <Button
+          variant="ghost"
+          icon="upload"
+          loading={importing}
           onClick={() => fileInput.current?.click()}
         >
           {importing ? "Importing..." : "Import audio"}
-        </button>
+        </Button>
         <div className="export">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!canExport || exporting}
-            onClick={onExport}
-          >
-            {exporting ? "Exporting..." : "Export"}
-          </button>
           <span className="export-status" role="status">
-            {exporting && <span className="spinner spinner-tiny" aria-hidden="true" />}
+            {exporting && (
+              <>
+                <AudioLines size={14} /> Rendering
+              </>
+            )}
             {exportRender?.status === "done" && (
-              <a href={renderFileUrl(projectId, exportRender.id)} download>
+              <a
+                className="btn btn-soft btn-sm"
+                href={renderFileUrl(projectId, exportRender.id)}
+                download
+              >
+                <Icon name="download" size={15} />
                 Download {exportRender.format.toUpperCase()}
               </a>
             )}
             {exportRender?.status === "failed" && (
               <span className="text-danger" title={exportRender.error ?? undefined}>
-                Export failed: {exportRender.error}
+                <Icon name="error" size={14} /> Export failed
               </span>
             )}
-            {exportError && <span className="text-danger">{errorMessage(exportError)}</span>}
+            {exportError && (
+              <span className="text-danger">
+                <Icon name="error" size={14} /> {errorMessage(exportError)}
+              </span>
+            )}
           </span>
+          <Button
+            variant="primary"
+            icon="disc"
+            disabled={!canExport}
+            loading={exporting}
+            onClick={onExport}
+          >
+            {exporting ? "Exporting..." : "Export"}
+          </Button>
         </div>
-        <button type="button" className="btn" onClick={onOpenSettings}>
-          Settings
-        </button>
-        <button
-          type="button"
-          className="btn"
-          aria-pressed={assistantOpen}
-          onClick={onToggleAssistant}
+        <span className="toolbar-divider" aria-hidden="true" />
+        <Button
+          variant={agentMode ? "soft" : "ghost"}
+          icon={agentMode ? "layers" : "sparkles"}
+          aria-pressed={agentMode}
+          className="toolbar-agent"
+          onClick={onToggleAgent}
         >
-          Assistant
-        </button>
+          {agentMode ? "Back to Studio" : "Agent Only"}
+        </Button>
+        {viewMenu}
+        <ButtonLink to={`/studio/${projectId}/master`} variant="ghost" icon="gauge">
+          Master
+        </ButtonLink>
+        <IconButton icon="settings" label="Project settings" onClick={onOpenSettings} />
       </div>
     </header>
   );

@@ -1,0 +1,264 @@
+/*
+ * Mixsmith design tokens. Dark first: the dark values live on :root, and the light theme
+ * swaps them under [data-theme="light"]. Components read semantic tokens only (never the
+ * raw palette), so both themes come for free. See docs/design-system.md.
+ */
+
+:root {
+  /* Raw palette: dark surfaces */
+  --palette-canvas: #101114;
+  --palette-surface: #191b20;
+  --palette-elevated: #24262d;
+  --palette-interactive: #2d3038;
+  --palette-border: #34363f;
+  --palette-text: #f4f4f5;
+  --palette-text-muted: #a1a1aa;
+
+  /* Raw palette: creative accents (pastels, used as fills and on dark surfaces) */
+  --palette-mint: #b8f397;
+  --palette-lavender: #b9a7fa;
+  --palette-peach: #ffb89c;
+  --palette-sky: #96c8ff;
+  --palette-rose: #f4a9ce;
+  --palette-lemon: #f4e69a;
+  --palette-aqua: #91e3d5;
+  --palette-coral: #ff9292;
+
+  /* Semantic surfaces and text */
+  --bg: var(--palette-canvas);
+  --surface: var(--palette-surface);
+  --surface-elevated: var(--palette-elevated);
+  --surface-interactive: var(--palette-interactive);
+  --surface-hover: #33363f;
+  --surface-sunken: #0c0d10;
+  --fg: var(--palette-text);
+  --fg-muted: var(--palette-text-muted);
+  --fg-subtle: #8b8b95;
+  --border: var(--palette-border);
+  --border-soft: rgb(255 255 255 / 6%);
+
+  /* Brand and roles */
+  --primary: var(--palette-mint);
+  --primary-hover: #cbf8b2;
+  --primary-fg: #101114;
+  --primary-soft: rgb(184 243 151 / 14%);
+  --primary-ink: var(--palette-mint);
+  --secondary: var(--palette-lavender);
+  --secondary-fg: #101114;
+  --secondary-soft: rgb(185 167 250 / 14%);
+  --accent: var(--palette-peach);
+  --accent-fg: #101114;
+  --accent-soft: rgb(255 184 156 / 14%);
+  --ring: var(--palette-mint);
+  --selection: rgb(185 167 250 / 32%);
+
+  /* Status (always paired with an icon or label, never color alone) */
+  --success: var(--palette-mint);
+  --success-soft: rgb(184 243 151 / 12%);
+  --warning: var(--palette-lemon);
+  --warning-soft: rgb(244 230 154 / 12%);
+  --error: var(--palette-coral);
+  --error-soft: rgb(255 146 146 / 13%);
+  --error-fg: #1c0a0a;
+  --info: var(--palette-sky);
+  --info-soft: rgb(150 200 255 / 12%);
+
+  /* Audio */
+  --waveform: #6b6f7b;
+  --waveform-muted: #3b3e47;
+  --playhead: var(--palette-text);
+  --meter-low: var(--palette-mint);
+  --meter-mid: var(--palette-lemon);
+  --meter-high: var(--palette-coral);
+  --meter-track: var(--surface-sunken);
+  --grid-line: rgb(255 255 255 / 5%);
+
+  /*
+   * Track colors. --track-<name> is the stroke and fill color, --track-<name>-soft a tint
+   * for backgrounds, and --track-<name>-ink a color that is safe for text on surfaces.
+   */
+  --track-mint: var(--palette-mint);
+  --track-lavender: var(--palette-lavender);
+  --track-peach: var(--palette-peach);
+  --track-sky: var(--palette-sky);
+  --track-rose: var(--palette-rose);
+  --track-lemon: var(--palette-lemon);
+  --track-aqua: var(--palette-aqua);
+  --track-coral: var(--palette-coral);
+  --track-mint-soft: rgb(184 243 151 / 13%);
+  --track-lavender-soft: rgb(185 167 250 / 14%);
+  --track-peach-soft: rgb(255 184 156 / 13%);
+  --track-sky-soft: rgb(150 200 255 / 13%);
+  --track-rose-soft: rgb(244 169 206 / 13%);
+  --track-lemon-soft: rgb(244 230 154 / 12%);
+  --track-aqua-soft: rgb(145 227 213 / 13%);
+  --track-coral-soft: rgb(255 146 146 / 13%);
+  --track-mint-ink: var(--palette-mint);
+  --track-lavender-ink: var(--palette-lavender);
+  --track-peach-ink: var(--palette-peach);
+  --track-sky-ink: var(--palette-sky);
+  --track-rose-ink: var(--palette-rose);
+  --track-lemon-ink: var(--palette-lemon);
+  --track-aqua-ink: var(--palette-aqua);
+  --track-coral-ink: var(--palette-coral);
+  /* Text placed on a solid track color fill */
+  --on-track: #101114;
+
+  /* Default track color when nothing more specific is set */
+  --track: var(--track-mint);
+  --track-soft: var(--track-mint-soft);
+  --track-ink: var(--track-mint-ink);
+
+  /* Shape */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-xl: 26px;
+  --radius-2xl: 30px;
+  --radius-full: 999px;
+
+  /* Spacing (4px scale) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* Elevation: soft, tonal shadows instead of borders */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow-2: 0 6px 18px -6px rgb(0 0 0 / 55%), 0 2px 6px -2px rgb(0 0 0 / 35%);
+  --shadow-3: 0 24px 60px -18px rgb(0 0 0 / 70%), 0 8px 20px -8px rgb(0 0 0 / 45%);
+  --shadow-glow: 0 0 0 1px rgb(184 243 151 / 30%), 0 8px 28px -10px rgb(184 243 151 / 40%);
+
+  /* Typography */
+  --font-sans:
+    "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-display: 2.5rem;
+  --text-title: 1.75rem;
+  --text-section: 1.125rem;
+  --text-body: 0.9375rem;
+  --text-label: 0.8125rem;
+  --text-caption: 0.75rem;
+  --text-micro: 0.6875rem;
+  --text-tech: 0.8125rem;
+  --weight-regular: 450;
+  --weight-medium: 550;
+  --weight-semibold: 650;
+  --weight-bold: 720;
+
+  /* Motion (mirrored in src/design/motion.ts) */
+  --dur-micro: 140ms;
+  --dur-standard: 220ms;
+  --dur-layout: 320ms;
+  --dur-page: 360ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Legacy aliases kept so older class names keep working */
+  --text: var(--fg);
+  --muted: var(--fg-muted);
+  --surface-raised: var(--surface-elevated);
+  --danger: var(--error);
+  --danger-bg: var(--error-soft);
+  --danger-text: var(--error-fg);
+  --primary-text: var(--primary-fg);
+  --focus: var(--ring);
+  --font: var(--font-sans);
+  --radius: var(--radius-sm);
+  --shadow: var(--shadow-1);
+  --wave: var(--waveform);
+  --wave-muted: var(--waveform-muted);
+  --wave-selected: var(--track);
+
+  color-scheme: dark;
+}
+
+/* Light theme: the same tokens, tuned for contrast on warm light surfaces. */
+:root[data-theme="light"] {
+  --bg: #f5f4ef;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-interactive: #eeede7;
+  --surface-hover: #e6e4dc;
+  --surface-sunken: #ebeae4;
+  --fg: #18181b;
+  --fg-muted: #55555f;
+  --fg-subtle: #6e6e78;
+  --border: #e2e0d8;
+  --border-soft: rgb(24 24 27 / 6%);
+
+  --primary: #9fe57a;
+  --primary-hover: #8fda68;
+  --primary-fg: #12210a;
+  --primary-soft: rgb(84 160 46 / 13%);
+  --primary-ink: #3a751c;
+  --secondary: #b9a7fa;
+  --secondary-soft: rgb(106 79 216 / 11%);
+  --accent: #ffb89c;
+  --accent-soft: rgb(181 82 42 / 11%);
+  --ring: #3a751c;
+  --selection: rgb(106 79 216 / 20%);
+
+  --success: #3a751c;
+  --success-soft: rgb(58 117 28 / 10%);
+  --warning: #8a6d0a;
+  --warning-soft: rgb(196 160 20 / 14%);
+  --error: #b93333;
+  --error-soft: rgb(185 51 51 / 9%);
+  --error-fg: #ffffff;
+  --info: #2c6fb8;
+  --info-soft: rgb(44 111 184 / 10%);
+
+  --waveform: #a3a3ad;
+  --waveform-muted: #d6d4cc;
+  --playhead: #18181b;
+  --meter-low: #4f9a2a;
+  --meter-mid: #c29a12;
+  --meter-high: #c93b3b;
+  --meter-track: #e4e2db;
+  --grid-line: rgb(24 24 27 / 6%);
+
+  /* Deeper track colors so waveforms read on white; inks pass 4.5:1 on white. */
+  --track-mint: #6fbf45;
+  --track-lavender: #8f78ea;
+  --track-peach: #f08a5d;
+  --track-sky: #5d9fe6;
+  --track-rose: #e07aae;
+  --track-lemon: #d3b72f;
+  --track-aqua: #3fb8a3;
+  --track-coral: #ec6464;
+  --track-mint-soft: rgb(111 191 69 / 14%);
+  --track-lavender-soft: rgb(143 120 234 / 13%);
+  --track-peach-soft: rgb(240 138 93 / 14%);
+  --track-sky-soft: rgb(93 159 230 / 13%);
+  --track-rose-soft: rgb(224 122 174 / 13%);
+  --track-lemon-soft: rgb(211 183 47 / 16%);
+  --track-aqua-soft: rgb(63 184 163 / 14%);
+  --track-coral-soft: rgb(236 100 100 / 12%);
+  --track-mint-ink: #3a751c;
+  --track-lavender-ink: #5b3fcf;
+  --track-peach-ink: #a8481f;
+  --track-sky-ink: #24609f;
+  --track-rose-ink: #a3326b;
+  --track-lemon-ink: #7a640c;
+  --track-aqua-ink: #1a6e60;
+  --track-coral-ink: #b02f2f;
+  --on-track: #101114;
+
+  --shadow-1: 0 1px 2px rgb(24 24 27 / 6%);
+  --shadow-2: 0 8px 22px -10px rgb(24 24 27 / 18%), 0 2px 6px -2px rgb(24 24 27 / 8%);
+  --shadow-3: 0 28px 64px -20px rgb(24 24 27 / 28%), 0 10px 24px -10px rgb(24 24 27 / 12%);
+  --shadow-glow: 0 0 0 1px rgb(58 117 28 / 25%), 0 8px 28px -12px rgb(58 117 28 / 35%);
+
+  color-scheme: light;
+}

@@ -5,6 +5,10 @@ import { errorMessage } from "../../api/client";
 import type { AnalysisReport, ProjectSettings, Render, Spectrum, Track } from "../../api/types";
 import { formatDate } from "../../format";
 import { EmptyState, ErrorMessage, Loading } from "../Status";
+import { Button } from "../ui/Button";
+import { Checkbox } from "../ui/Controls";
+import { Icon } from "../ui/Icon";
+import { TabPanel, Tabs } from "../ui/Tabs";
 
 const SPECTRUM_FLOOR = -90;
 
@@ -112,7 +116,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   return (
     <div className="stat" title={hint}>
       <dt>{label}</dt>
-      <dd>{value}</dd>
+      <dd className="tech">{value}</dd>
     </div>
   );
 }
@@ -154,12 +158,19 @@ function Report({
         <ul className="warnings" aria-label="Warnings">
           {found.map((warning) => (
             <li key={warning.id} className="warning">
-              {warning.text}
+              <Icon name="alert" size={14} />
+              <span>
+                <span className="visually-hidden">Warning: </span>
+                {warning.text}
+              </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="ok-note">No clipping, inter-sample overs, or phase problems found.</p>
+        <p className="ok-note">
+          <Icon name="check-circle" size={14} />
+          No clipping, inter-sample overs, or phase problems found.
+        </p>
       )}
       <SpectrumChart spectrum={report.spectrum} />
     </div>
@@ -198,51 +209,32 @@ export function AnalysisPanel({
   const [tab, setTab] = useState<"track" | "mix">("track");
 
   return (
-    <section className="panel analysis" aria-labelledby="analysis-heading">
-      <header className="panel-header">
-        <h2 id="analysis-heading" className="panel-title">
-          Analysis
-        </h2>
-        <div className="tabs" role="tablist" aria-label="What to analyze">
-          {(["track", "mix"] as const).map((name) => (
-            <button
-              key={name}
-              type="button"
-              role="tab"
-              id={`analysis-tab-${name}`}
-              aria-selected={tab === name}
-              aria-controls="analysis-body"
-              className="tab"
-              onClick={() => setTab(name)}
-            >
-              {name === "track" ? "Track" : "Mix"}
-            </button>
-          ))}
-        </div>
-      </header>
-      <div
-        className="panel-body"
-        id="analysis-body"
-        role="tabpanel"
-        aria-labelledby={`analysis-tab-${tab}`}
+    <div className="analysis">
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        label="What to analyze"
+        size="sm"
+        className="analysis-tabs"
+        items={[
+          { value: "track", label: "Track", icon: "audio-lines" },
+          { value: "mix", label: "Mix", icon: "headphones" },
+        ]}
       >
-        {tab === "track" ? (
-          !selected ? (
-            <EmptyState title="Select a track">
+        <TabPanel value="track" className="analysis-body">
+          {!selected ? (
+            <EmptyState title="Select a track" icon="audio-lines">
               <p className="muted">Click a track name to measure it.</p>
             </EmptyState>
           ) : (
             <>
               <div className="row row-between analysis-subhead">
-                <span className="analysis-subject">{selected.name}</span>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={processed}
-                    onChange={(event) => onProcessedChange(event.target.checked)}
-                  />
-                  After effects and fader
-                </label>
+                <span className="analysis-subject type-track">{selected.name}</span>
+                <Checkbox
+                  checked={processed}
+                  onCheckedChange={onProcessedChange}
+                  label="After effects and fader"
+                />
               </div>
               {trackAnalysis.isPending ? (
                 <Loading label="Measuring" />
@@ -255,44 +247,43 @@ export function AnalysisPanel({
                 <Report report={trackAnalysis.data} settings={settings} isMix={false} />
               ) : null}
             </>
-          )
-        ) : (
-          <>
-            <div className="row row-between analysis-subhead">
-              <span className="panel-hint">
-                {mixRender
-                  ? `From the ${mixRender.kind} rendered ${formatDate(mixRender.created_at)}`
-                  : "Measured from a rendered mix, with every effect applied"}
-              </span>
-              <button
-                type="button"
-                className="btn btn-small"
-                disabled={activeMixRender !== undefined}
-                onClick={onAnalyzeMix}
-              >
-                {activeMixRender ? "Rendering..." : mixRender ? "Re-analyze" : "Analyze mix"}
-              </button>
-            </div>
-            {analyzeError && (
-              <p className="form-error" role="alert">
-                {errorMessage(analyzeError)}
-              </p>
-            )}
-            {activeMixRender && !mixRender && <Loading label="Rendering the mix" />}
-            {mixRender?.analysis ? (
-              <Report report={mixRender.analysis} settings={settings} isMix />
-            ) : (
-              !activeMixRender && (
-                <EmptyState title="No mix measured yet">
-                  <p className="muted">
-                    Render the session to measure its loudness, true peak, and clipping.
-                  </p>
-                </EmptyState>
-              )
-            )}
-          </>
-        )}
-      </div>
-    </section>
+          )}
+        </TabPanel>
+        <TabPanel value="mix" className="analysis-body">
+          <div className="row row-between analysis-subhead">
+            <span className="panel-hint">
+              {mixRender
+                ? `From the ${mixRender.kind} rendered ${formatDate(mixRender.created_at)}`
+                : "Measured from a rendered mix, with every effect applied"}
+            </span>
+            <Button
+              size="sm"
+              icon={mixRender ? "refresh" : "gauge"}
+              loading={activeMixRender !== undefined}
+              onClick={onAnalyzeMix}
+            >
+              {activeMixRender ? "Rendering..." : mixRender ? "Re-analyze" : "Analyze mix"}
+            </Button>
+          </div>
+          {analyzeError && (
+            <p className="form-error" role="alert">
+              {errorMessage(analyzeError)}
+            </p>
+          )}
+          {activeMixRender && !mixRender && <Loading label="Rendering the mix" />}
+          {mixRender?.analysis ? (
+            <Report report={mixRender.analysis} settings={settings} isMix />
+          ) : (
+            !activeMixRender && (
+              <EmptyState title="No mix measured yet" icon="gauge">
+                <p className="muted">
+                  Render the session to measure its loudness, true peak, and clipping.
+                </p>
+              </EmptyState>
+            )
+          )}
+        </TabPanel>
+      </Tabs>
+    </div>
   );
 }

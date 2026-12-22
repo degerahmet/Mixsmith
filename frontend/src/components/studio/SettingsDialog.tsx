@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { errorMessage } from "../../api/client";
 import type { ProjectDetail } from "../../api/types";
@@ -9,6 +9,8 @@ import { CopyButton } from "../CopyButton";
 import { InputField } from "../FormField";
 import { ProjectForm } from "../ProjectForm";
 import { ProjectSettingsForm } from "../ProjectSettingsForm";
+import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
 
 type SessionValues = { name: string };
 
@@ -49,9 +51,9 @@ function Sessions({ project }: { project: ProjectDetail }) {
         <div className="grow">
           <InputField label="New session" placeholder="Radio edit" {...form.field("name")} />
         </div>
-        <button type="submit" className="btn" disabled={create.isPending}>
+        <Button type="submit" icon="plus" loading={create.isPending}>
           {create.isPending ? "Adding..." : "Add session"}
-        </button>
+        </Button>
       </form>
       {create.error && (
         <p className="form-error" role="alert">
@@ -101,55 +103,39 @@ export function SettingsDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement | null>(null);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (open && !element.open) element.showModal();
-    if (!open && element.open) element.close();
-  }, [open]);
-
   return (
-    <dialog
-      ref={dialog}
-      className="dialog"
-      aria-labelledby="settings-dialog-heading"
-      onClose={onClose}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="Project settings"
+      description="Name, mix targets, sessions, and where this project lives on disk."
+      size="lg"
     >
-      <header className="dialog-header">
-        <h2 id="settings-dialog-heading">Project settings</h2>
-        <button type="button" className="btn btn-small" onClick={onClose}>
-          Close
-        </button>
-      </header>
-      {open && (
-        <div className="dialog-body">
-          <Rename project={project} />
-          <section className="stack" aria-labelledby="mix-settings-heading">
-            <h3 id="mix-settings-heading">Mix and export</h3>
-            <ProjectSettingsForm projectId={project.id} settings={project.settings} />
-          </section>
-          <Sessions project={project} />
-          <section className="stack" aria-labelledby="workspace-heading">
-            <div className="stack-sm">
-              <h3 id="workspace-heading">Workspace</h3>
-              <p className="muted small">Everything for this project stays in these folders.</p>
-            </div>
-            <ul className="folder-list">
-              {project.folders.map((folder) => (
-                <li key={folder.name} className="folder">
-                  <div className="item-body">
-                    <span className="item-title">{folder.name}/</span>
-                    <code className="path">{folder.path}</code>
-                  </div>
-                  <CopyButton text={folder.path} label={`Copy path of ${folder.name}`} />
-                </li>
-              ))}
-            </ul>
-          </section>
+      <Rename project={project} />
+      <section className="stack" aria-labelledby="mix-settings-heading">
+        <h3 id="mix-settings-heading">Mix and export</h3>
+        <ProjectSettingsForm projectId={project.id} settings={project.settings} />
+      </section>
+      <Sessions project={project} />
+      <section className="stack" aria-labelledby="workspace-heading">
+        <div className="stack-sm">
+          <h3 id="workspace-heading">Workspace</h3>
+          <p className="muted small">Everything for this project stays in these folders.</p>
         </div>
-      )}
-    </dialog>
+        <ul className="folder-list">
+          {project.folders.map((folder) => (
+            <li key={folder.name} className="folder">
+              <div className="item-body">
+                <span className="item-title">{folder.name}/</span>
+                <code className="path">{folder.path}</code>
+              </div>
+              <CopyButton text={folder.path} label={`Copy path of ${folder.name}`} />
+            </li>
+          ))}
+        </ul>
+      </section>
+    </Dialog>
   );
 }

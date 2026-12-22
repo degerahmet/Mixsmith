@@ -1,4 +1,12 @@
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+  type UIEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import WaveSurfer from "wavesurfer.js";
 
 import type { EngineSnapshot, LoadState, PlaybackEngine } from "../../audio/engine";
@@ -6,9 +14,13 @@ import { formatTime } from "../../audio/format";
 import { useAnimationFrame } from "../../audio/usePlayback";
 import { errorMessage } from "../../api/client";
 import type { Track, TrackUpdate, WaveformPeaks } from "../../api/types";
+import { usePreferences } from "../../design/preferencesContext";
+import { type TrackColorInfo, trackStyle } from "../../design/trackColors";
 import { useWaveform } from "../../hooks/useStudio";
+import { AudioLines } from "../ui/Feedback";
+import { Button, IconButton } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 
-export const HEADER_WIDTH = 196;
 export const MIN_ZOOM = 2;
 export const MAX_ZOOM = 400;
 const TICK_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
@@ -36,14 +48,16 @@ function toWaveSurferPeaks(peaks: WaveformPeaks): [number[], number[]] {
 function Waveform({
   peaks,
   duration,
-  selected,
+  color,
   muted,
 }: {
   peaks: WaveformPeaks;
   duration: number;
-  selected: boolean;
+  /** Track color key; the actual value is read from the CSS tokens. */
+  color: string;
   muted: boolean;
 }) {
+  const { resolvedTheme } = usePreferences();
   const container = useRef<HTMLDivElement | null>(null);
   const instance = useRef<WaveSurfer | null>(null);
 
@@ -61,6 +75,9 @@ function Waveform({
       fillParent: true,
       hideScrollbar: true,
       autoScroll: false,
+      barWidth: 2,
+      barGap: 1,
+      barRadius: 2,
     });
     instance.current = wavesurfer;
     return () => {
@@ -72,12 +89,11 @@ function Waveform({
   useEffect(() => {
     const element = container.current;
     if (!element || !instance.current) return;
+    // Canvas cannot read CSS variables, so resolve the token for the current theme.
     const styles = getComputedStyle(element);
-    const color = styles
-      .getPropertyValue(muted ? "--wave-muted" : selected ? "--wave-selected" : "--wave")
-      .trim();
-    instance.current.setOptions({ waveColor: color, progressColor: color });
-  }, [selected, muted, peaks, duration]);
+    const value = styles.getPropertyValue(muted ? "--waveform-muted" : "--track").trim();
+    instance.current.setOptions({ waveColor: value, progressColor: value });
+  }, [color, muted, peaks, duration, resolvedTheme]);
 
   return <div className="waveform" ref={container} aria-hidden="true" />;
 }
@@ -102,7 +118,9 @@ function Ruler({ duration, zoom, width }: { duration: number; zoom: number; widt
 interface LaneProps {
   projectId: string;
   track: Track;
+  colorInfo: TrackColorInfo;
   zoom: number;
+  height: number;
   selected: boolean;
   load: { state: LoadState; error?: string } | undefined;
   onSelect: () => void;
@@ -111,10 +129,19 @@ interface LaneProps {
   onRemove: () => void;
 }
 
+/** Pixels the pointer must move before a press on a clip becomes a drag. */
+const DRAG_THRESHOLD = 3;
+
+/**
+ * One track lane: the clip with its waveform. Names, mute, solo, and gain live in the
+ * channel list to the left, in rows of the same height.
+ */
 function Lane({
   projectId,
   track,
+  colorInfo,
   zoom,
+  height,
   selected,
   load,
   onSelect,
@@ -125,37 +152,78 @@ function Lane({
   const width = Math.max(1, track.duration_seconds * zoom);
   const waveform = useWaveform(projectId, track.id, bucketsFor(width));
   const [confirming, setConfirming] = useState(false);
+  const clip = useRef<HTMLDivElement | null>(null);
+  const drag = useRef<{ x: number; offset: number; moved: boolean; pointer: number } | null>(null);
+  const suppressClick = useRef(false);
 
   function seekFrom(event: MouseEvent<HTMLDivElement>) {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     onSelect();
     onSeek((event.clientX - rect.left) / zoom);
   }
 
+  // Drag a clip sideways to move its start offset. The clip follows the pointer directly
+  // (no animation); the new offset is saved once, on release.
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    drag.current = {
+      x: event.clientX,
+      offset: track.start_offset_seconds,
+      moved: false,
+      pointer: event.pointerId,
+    };
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const state = drag.current;
+    if (!state || state.pointer !== event.pointerId) return;
+    const dx = event.clientX - state.x;
+    if (!state.moved && Math.abs(dx) < DRAG_THRESHOLD) return;
+    if (!state.moved) {
+      state.moved = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      onSelect();
+    }
+    const offset = Math.max(0, state.offset + dx / zoom);
+    if (clip.current) clip.current.style.left = `${offset * zoom}px`;
+  }
+
+  function onPointerUp(event: PointerEvent<HTMLDivElement>) {
+    const state = drag.current;
+    drag.current = null;
+    if (!state || !state.moved) return;
+    suppressClick.current = true;
+    const offset =
+      Math.round(Math.max(0, state.offset + (event.clientX - state.x) / zoom) * 1000) / 1000;
+    if (offset !== track.start_offset_seconds) onCommit({ start_offset_seconds: offset });
+    else if (clip.current) clip.current.style.left = `${track.start_offset_seconds * zoom}px`;
+  }
+
+  function onPointerCancel() {
+    drag.current = null;
+    if (clip.current) clip.current.style.left = `${track.start_offset_seconds * zoom}px`;
+  }
+
   return (
-    <div className="lane-row" data-selected={selected} data-muted={track.mute}>
-      <div className="lane-head">
-        <button
-          type="button"
-          className="lane-name"
-          aria-pressed={selected}
-          onClick={onSelect}
-          title={track.source_filename}
-        >
-          {track.name}
-        </button>
-        <span className="lane-meta">
-          {track.role ? `${track.role} · ` : ""}
-          {track.sample_rate / 1000} kHz · {track.channels === 1 ? "mono" : `${track.channels} ch`}
-        </span>
+    <div
+      className="lane-row"
+      data-selected={selected}
+      data-muted={track.mute}
+      style={{ ...trackStyle(colorInfo.color), height }}
+    >
+      <div className="lane-overlay">
         {load?.state === "loading" && (
           <span className="lane-status">
-            <span className="spinner spinner-tiny" aria-hidden="true" /> Loading audio
+            <AudioLines size={12} /> Loading audio
           </span>
         )}
         {load?.state === "error" && (
           <span className="lane-status lane-status-error" role="alert">
-            Cannot play: {load.error}
+            <Icon name="error" size={12} /> Cannot play: {load.error}
           </span>
         )}
         {selected && (
@@ -165,6 +233,8 @@ function Lane({
               <input
                 type="number"
                 step="0.001"
+                min="0"
+                className="tech"
                 defaultValue={track.start_offset_seconds}
                 key={track.start_offset_seconds}
                 aria-label={`Start offset of ${track.name} in seconds`}
@@ -182,37 +252,49 @@ function Lane({
             </label>
             {confirming ? (
               <>
-                <button type="button" className="btn btn-small btn-danger" onClick={onRemove}>
+                <Button size="sm" variant="danger" onClick={onRemove}>
                   Remove
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  onClick={() => setConfirming(false)}
-                >
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
                   Keep
-                </button>
+                </Button>
               </>
             ) : (
-              <button
-                type="button"
-                className="btn btn-small btn-ghost-danger"
-                aria-label={`Remove ${track.name}`}
+              <IconButton
+                icon="trash"
+                size="sm"
+                variant="ghost-danger"
+                label={`Remove ${track.name}`}
                 onClick={() => setConfirming(true)}
-              >
-                Remove
-              </button>
+              />
             )}
           </div>
         )}
       </div>
       <div className="lane" onClick={seekFrom}>
         <div
+          ref={clip}
           className="clip"
           style={{ left: track.start_offset_seconds * zoom, width }}
-          title={`${track.name}: ${formatTime(track.duration_seconds)}`}
+          title={`${track.name}: ${formatTime(track.duration_seconds)}. Drag to move.`}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
         >
-          {waveform.isPending && <div className="clip-placeholder">Loading waveform</div>}
+          <span className="clip-label">
+            {colorInfo.emoji && (
+              <span className="clip-emoji" aria-hidden="true">
+                {colorInfo.emoji}
+              </span>
+            )}
+            {track.name}
+          </span>
+          {waveform.isPending && (
+            <div className="clip-placeholder">
+              <AudioLines size={12} /> Loading waveform
+            </div>
+          )}
           {waveform.isError && (
             <div className="clip-placeholder clip-error" role="alert">
               {errorMessage(waveform.error)}
@@ -222,7 +304,7 @@ function Lane({
             <Waveform
               peaks={waveform.data}
               duration={track.duration_seconds}
-              selected={selected}
+              color={colorInfo.color}
               muted={track.mute}
             />
           )}
@@ -232,63 +314,117 @@ function Lane({
   );
 }
 
+/** Zoom controls for the timeline panel header. */
+export function TimelineZoom({
+  zoom,
+  duration,
+  onZoom,
+  getViewportWidth,
+}: {
+  zoom: number;
+  duration: number;
+  onZoom: (zoom: number) => void;
+  /** Width in px of the visible lane area, for Fit. */
+  getViewportWidth: () => number;
+}) {
+  function fit() {
+    if (duration <= 0) return;
+    const available = getViewportWidth() - 48;
+    onZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, available / duration)));
+  }
+  return (
+    <div className="zoom" role="group" aria-label="Zoom">
+      <IconButton
+        icon="zoom-out"
+        size="sm"
+        label="Zoom out"
+        disabled={zoom <= MIN_ZOOM}
+        onClick={() => onZoom(Math.max(MIN_ZOOM, zoom / 1.5))}
+      />
+      <Button size="sm" variant="ghost" icon="maximize" disabled={duration <= 0} onClick={fit}>
+        Fit
+      </Button>
+      <IconButton
+        icon="zoom-in"
+        size="sm"
+        label="Zoom in"
+        disabled={zoom >= MAX_ZOOM}
+        onClick={() => onZoom(Math.min(MAX_ZOOM, zoom * 1.5))}
+      />
+    </div>
+  );
+}
+
 interface TimelineProps {
   projectId: string;
   tracks: Track[];
+  colorOf: (track: Track) => TrackColorInfo;
   engine: PlaybackEngine;
   snapshot: EngineSnapshot;
   zoom: number;
   selectedId: number | undefined;
-  onZoom: (zoom: number) => void;
+  /** Lane height in px, the same as the channel list rows. */
+  rowHeight: number;
+  /** Ruler height in px, the same as the channel list header. */
+  rulerHeight: number;
+  /** The scroll container, shared with the channel list for vertical scroll sync. */
+  scrollRef: RefObject<HTMLDivElement | null>;
+  onScroll?: (event: UIEvent<HTMLDivElement>) => void;
   onSelect: (id: number) => void;
   onCommitTrack: (id: number, changes: TrackUpdate) => void;
   onRemoveTrack: (id: number) => void;
 }
 
+/** Ruler, lanes, and playhead. Lanes line up with the channel list rows. */
 export function Timeline({
   projectId,
   tracks,
+  colorOf,
   engine,
   snapshot,
   zoom,
   selectedId,
-  onZoom,
+  rowHeight,
+  rulerHeight,
+  scrollRef,
+  onScroll,
   onSelect,
   onCommitTrack,
   onRemoveTrack,
 }: TimelineProps) {
-  const scroller = useRef<HTMLDivElement | null>(null);
   const playhead = useRef<HTMLDivElement | null>(null);
   const [visibleWidth, setVisibleWidth] = useState(800);
   const duration = snapshot.duration;
-  const contentWidth = Math.max(duration * zoom + 48, visibleWidth - HEADER_WIDTH);
+  const contentWidth = Math.max(duration * zoom + 48, visibleWidth);
 
+  // Panel resizes fire many observer callbacks: re-render at most once per frame.
   useEffect(() => {
-    const element = scroller.current;
+    const element = scrollRef.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => setVisibleWidth(element.clientWidth));
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setVisibleWidth(element.clientWidth));
+    });
     observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [scrollRef]);
 
   // Move the playhead every frame (seeking while stopped moves it too), and keep it in
   // view while playing.
   useAnimationFrame(() => {
     const x = engine.position * zoom;
     if (playhead.current) playhead.current.style.transform = `translateX(${x}px)`;
-    const element = scroller.current;
+    const element = scrollRef.current;
     if (element && snapshot.playing) {
       const viewStart = element.scrollLeft;
-      const viewEnd = viewStart + element.clientWidth - HEADER_WIDTH;
+      const viewEnd = viewStart + element.clientWidth;
       if (x < viewStart || x > viewEnd - 24) element.scrollLeft = Math.max(0, x - 48);
     }
   });
-
-  function fit() {
-    if (duration <= 0) return;
-    const available = (scroller.current?.clientWidth ?? visibleWidth) - HEADER_WIDTH - 48;
-    onZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, available / duration)));
-  }
 
   function seekOnRuler(event: MouseEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -296,62 +432,33 @@ export function Timeline({
   }
 
   return (
-    <section className="panel timeline" aria-labelledby="timeline-heading">
-      <header className="panel-header">
-        <h2 id="timeline-heading" className="panel-title">
-          Tracks <span className="panel-count">{tracks.length}</span>
-        </h2>
-        <div className="zoom" role="group" aria-label="Zoom">
-          <button
-            type="button"
-            className="btn btn-small btn-icon"
-            aria-label="Zoom out"
-            disabled={zoom <= MIN_ZOOM}
-            onClick={() => onZoom(Math.max(MIN_ZOOM, zoom / 1.5))}
-          >
-            −
-          </button>
-          <button type="button" className="btn btn-small" onClick={fit}>
-            Fit
-          </button>
-          <button
-            type="button"
-            className="btn btn-small btn-icon"
-            aria-label="Zoom in"
-            disabled={zoom >= MAX_ZOOM}
-            onClick={() => onZoom(Math.min(MAX_ZOOM, zoom * 1.5))}
-          >
-            +
-          </button>
+    <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll} data-lenis-prevent>
+      <div className="timeline-grid" style={{ width: contentWidth }}>
+        <div className="lane-row ruler-row" style={{ height: rulerHeight }}>
+          <div className="lane ruler-lane" onClick={seekOnRuler}>
+            <Ruler duration={duration} zoom={zoom} width={contentWidth} />
+          </div>
         </div>
-      </header>
-      <div className="timeline-scroll" ref={scroller}>
-        <div className="timeline-grid" style={{ width: HEADER_WIDTH + contentWidth }}>
-          <div className="lane-row ruler-row">
-            <div className="lane-head lane-head-ruler">{formatTime(duration, false)}</div>
-            <div className="lane ruler-lane" onClick={seekOnRuler}>
-              <Ruler duration={duration} zoom={zoom} width={contentWidth} />
-            </div>
-          </div>
-          {tracks.map((track) => (
-            <Lane
-              key={track.id}
-              projectId={projectId}
-              track={track}
-              zoom={zoom}
-              selected={track.id === selectedId}
-              load={snapshot.loads.get(track.id)}
-              onSelect={() => onSelect(track.id)}
-              onSeek={(seconds) => engine.seek(seconds)}
-              onCommit={(changes) => onCommitTrack(track.id, changes)}
-              onRemove={() => onRemoveTrack(track.id)}
-            />
-          ))}
-          <div className="playhead-track" style={{ left: HEADER_WIDTH }} aria-hidden="true">
-            <div className="playhead" ref={playhead} />
-          </div>
+        {tracks.map((track) => (
+          <Lane
+            key={track.id}
+            projectId={projectId}
+            track={track}
+            colorInfo={colorOf(track)}
+            zoom={zoom}
+            height={rowHeight}
+            selected={track.id === selectedId}
+            load={snapshot.loads.get(track.id)}
+            onSelect={() => onSelect(track.id)}
+            onSeek={(seconds) => engine.seek(seconds)}
+            onCommit={(changes) => onCommitTrack(track.id, changes)}
+            onRemove={() => onRemoveTrack(track.id)}
+          />
+        ))}
+        <div className="playhead-track" aria-hidden="true">
+          <div className="playhead" ref={playhead} />
         </div>
       </div>
-    </section>
+    </div>
   );
 }

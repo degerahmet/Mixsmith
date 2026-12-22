@@ -11,17 +11,24 @@ A local-first, open-source AI mixing and mastering studio. Musicians import audi
 - **Local first.** Audio, projects, and renders stay on the user's machine. No cloud storage, telemetry, or hosted services.
 - **No accounts in the studio.** Project endpoints need no login. Do not add authentication requirements, subscriptions, or paywalls.
 - **No new infrastructure.** No Redis, Celery, message queues, Postgres servers, or microservices. One FastAPI process, one SQLite file, one React app. For long-running audio jobs, start with FastAPI background tasks or a thread or process pool inside the backend.
+- **Assistants never get raw audio.** Ollama must be on localhost. Codex (cloud) runs only after the user allows it in Settings, in a read-only sandbox with its shell off, in an empty scratch folder, with only the Mixsmith MCP server scoped to one project. Never add `--dangerously-*` flags or `danger-full-access`. See [docs/assistants.md](docs/assistants.md).
+- **Models only plan; Mixsmith executes.** The agent orchestrator asks Ollama or Codex for a JSON plan, validates it, and runs it with its own deterministic executor over the tool registry. Never let a model change a session directly, never skip plan validation or approval, and never escalate to Codex outside auto mode or without consent. Do not add LangChain, LangGraph, CrewAI, AutoGen, Redis, or Celery. See [docs/agents.md](docs/agents.md).
 - **Originals are never modified.** Processing reads from `originals/` and writes to `previews/` or `exports/`.
 
 ## Architecture
 
 ```
-frontend/  React 19 + TypeScript + Vite + TanStack Query + React Router (plain CSS)
+frontend/  React 19 + TypeScript + Vite + TanStack Query + React Router, plain CSS on design tokens,
+           Motion, Radix UI primitives, Lucide icons, Lenis (see docs/design-system.md)
 backend/   FastAPI + SQLAlchemy 2 + Alembic + Pydantic v2, SQLite
   app/
     api/        HTTP routers, thin: validate input, call services, shape output
     audio/      The audio engine: pure DSP on files and NumPy arrays, no DB or HTTP
-    services/   Business logic shared by API, CLI scripts, and (later) the MCP server
+    services/   Business logic shared by the API, CLI scripts, the MCP server, and assistants
+    tools/      Typed tool registry (Pydantic in/out) over services: used by MCP and Ollama
+    mcp/        FastMCP stdio server wrapping the registry (`mixsmith-mcp`, `python -m app.mcp`)
+    agents/     AI assistant providers behind `AgentProvider`: Codex CLI (cloud) and Ollama (local),
+                and the agent orchestrator (classify, route, plan, validate, execute, evaluate)
     models/     SQLAlchemy models (import every model in models/__init__.py)
     schemas/    Pydantic request/response models
     core/       Settings (config.py), dependencies, error handlers
@@ -57,7 +64,9 @@ DATA_DIR/
 - `AudioSession`: a mix of a project ("Main mix", "Radio edit"), with sample rate, bit depth, and tempo. Every new project gets a "Main mix". Tracks, processing chains, and renders will hang off sessions.
 - `Track`: an imported file or stem in a session: file facts (format, sample rate, channels, frames, bit depth, sha256), its name in `originals/`, mixer settings (`start_offset_seconds`, `gain_db`, `pan`, `mute`, `solo`), an ordered `effects` chain (JSON), and a cached `analysis` of the original.
 - `AudioSession` also holds the master bus: `master_gain_db` and `master_effects`.
+- `AudioSession.revision` is bumped by every change to the session, its tracks, or its master bus (`app.services.sessions.bump_revision`, a conditional `UPDATE`). Services that change a session take an optional `expected_revision`. MCP tools always pass one and get a conflict if the revision is stale. New write paths must bump the revision in the same transaction as the change.
 - `Render`: an offline mixdown (`preview` to `previews/`, `export` to `exports/`) with status (`queued`, `running`, `done`, `failed`), output options, a `mix` snapshot of every setting used, and an `analysis` of the written file.
+- `AgentExecution`: one agent request run by the orchestrator: mode, approval mode, state (`pending` … `completed`, `failed`, `cancelled`), classification, routing decisions, plans, validation reports, step results, evaluation, result or error, counters, base and output revisions, and a `snapshot` of the mixer settings for revert. `AgentExecutionEvent` holds its numbered events.
 - `User` and `Item` come from the original starter kit (optional JWT auth plus an example resource). The studio does not use them. Do not make studio features depend on them.
 
 ### API
@@ -80,14 +89,22 @@ DATA_DIR/
 | `GET /api/projects/{id}/tracks/{tid}/playback` | Cached stereo FLAC copy for browser playback (any input format) |
 | `GET/DELETE /api/projects/{id}/renders/{rid}`, `GET .../file` | Render status and analysis, delete, download |
 | `GET /api/audio/capabilities` | Supported formats and effects, FFmpeg availability |
+| `GET /api/assistant`, `GET .../providers/{p}/models`, `GET/PATCH /api/assistant/config` | Assistant providers (availability, local or cloud), models, and machine-wide settings (`DATA_DIR/assistant.json`) |
+| `GET/POST /api/projects/{id}/assistant/conversations`, `GET/DELETE .../{cid}` | Assistant conversations, saved in `session/assistant/<cid>.json` |
+| `POST .../conversations/{cid}/messages`, `POST .../{cid}/cancel` | Send a message (reply streamed as NDJSON events), stop it |
+| `GET/POST /api/projects/{id}/agent/executions` | Agent execution history, or start one (202, runs in the background) |
+| `GET .../executions/{eid}`, `/plan`, `/routing`, `/events?after=&wait=` | State and result, plans, routing decisions, numbered events (long poll) |
+| `POST .../executions/{eid}/approve`, `/reject`, `/cancel`, `/revert` | Decide on a waiting plan, stop, undo the execution's changes |
+| `GET /api/agent/status`, `GET /api/agent/resources`, `GET/PATCH /api/agent/config` | Providers, memory and slots, mode, approval, hardware profile |
 
 Errors always have the shape `{"detail": "..."}`. Validation errors add `errors: [{field, message}]`.
 
 ### Frontend routes
 
 - `/projects`: create, open, rename, and delete projects
-- `/studio/:projectId`: the studio for one project: multitrack waveforms (WaveSurfer.js), Web Audio playback with live gain, pan, mute, solo and real meters (effects are heard only in renders), mixer, track and mix analysis, renders and export, rule-based suggestions, and the assistant panel placeholder. Studio components live in `src/components/studio/`, playback in `src/audio/`.
-- `/settings`: app version and data locations
+- `/studio/:projectId`: the studio for one project: multitrack waveforms (WaveSurfer.js), Web Audio playback with live gain, pan, mute, solo and real meters (effects are heard only in renders), mixer, track and mix analysis, renders and export, rule-based suggestions, and the assistant chat (streamed replies, tool calls, stop). Studio components live in `src/components/studio/`, playback in `src/audio/`.
+- `/settings`: appearance (theme, reduce motion), app version, data locations, and AI assistant providers (status, local or cloud, Codex consent, Ollama model and limits)
+- `/design`: design system playground, development builds only
 
 `src/api/` holds typed fetch functions (types in `api/types.ts` mirror the Pydantic schemas), `src/hooks/` holds TanStack Query hooks, `src/components/` holds reusable UI, and `src/pages/` holds routes.
 
@@ -100,6 +117,7 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 - `analysis`: loudness (pyloudnorm), levels, dynamics, spectrum, clipping, stereo, silence, masking.
 - `mixer`: `render(tracks, master, options)`. Builds the mix from time zero and then cuts the requested window, so previews match exports.
 - Everything must stay deterministic: no unseeded randomness, and create plugins fresh for each call.
+- Agent executions run on the orchestrator's scheduler (`app/agents/scheduler.py`); heavy stages take slots from `app/agents/resources.py`, sized by the hardware profile (`low_memory` by default, for 8 GB Macs).
 - Renders run on the thread pool in `app/services/jobs.py` (size `AUDIO_WORKERS`). Other heavy endpoints are plain `def`, so FastAPI runs them in its thread pool, off the event loop.
 
 ## Coding conventions
@@ -117,8 +135,15 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 
 ### Frontend
 
-- TypeScript strict, ESLint, Prettier. No UI framework: extend `src/styles/global.css` using the CSS variables (light and dark mode come for free).
-- Reuse `InputField`, `TextAreaField`, `SelectField`, `useForm`, and the `Loading`, `ErrorMessage`, and `EmptyState` components.
+- TypeScript strict, ESLint, Prettier. No CSS or UI framework (no Tailwind, shadcn/ui, or component kits): follow the **Mixsmith design system** in [docs/design-system.md](docs/design-system.md). The playground at `/design` (dev builds) shows every shared component.
+- Colors, radius, spacing, type, shadows, and motion durations come from tokens in `src/styles/tokens.css` (dark first, light under `[data-theme="light"]`). Never hardcode a color in a component or feature stylesheet; add a token for both themes instead. Put styles in the matching partial (`ui.css`, `layout.css`, `projects.css`, `studio.css`, `effects.css`, `assistant.css`), imported by `global.css`.
+- Build UI from `src/components/ui/` (`Button`, `IconButton`, `Icon`, `Tabs`, `SegmentedControl`, `Slider`, `Knob`, `Switch`, `Checkbox`, `Dialog`, `Menu`, `Popover`, `Tooltip`, `useToast`, `Progress`, `Skeleton`, `AudioLines`, `SearchField`, `Reveal`). Radix (`radix-ui`) gives behaviour and accessibility; Motion (`motion/react`) gives animation. Reuse `InputField`, `TextAreaField`, `SelectField`, `useForm`, and the `Loading`, `ErrorMessage`, and `EmptyState` components.
+- Icons: `<Icon name="..." />` (registry in `src/design/icons.ts`); icon-only buttons use `IconButton`, which requires a `label`. Icons animate on hover or focus, or while `active` during a real operation, never all the time.
+- Track colors: color tracks with `useTrackColors` and `trackStyle` from `src/design/trackColors.ts`, and show the track name and category icon too (never color alone). Use the same color for a track everywhere.
+- Motion: use presets from `src/design/motion.ts`. Never block input on an animation, never tween clip positions, the playhead, or meters, and respect reduced motion (`MotionConfig` plus the Settings switch).
+- Smooth scrolling (Lenis) is for content pages only. Precision surfaces (timeline, waveforms, mixer, drop zones, chat history) keep native scrolling and carry `data-lenis-prevent`.
+- Honest UI: meters and progress show real data (or an indeterminate state), no invented metadata, and unsupported features are labelled, not faked.
+- Performance: per-frame updates (meters, playhead, clocks) write to the DOM in `requestAnimationFrame` and run only while playing; heavy visuals use canvas or SVG; limit `backdrop-filter`.
 - Every query or mutation goes through a hook in `src/hooks/`. Mutations invalidate `["projects"]`.
 - Set the page title with a `<title>` element inside the page component (React 19).
 - Accessible by default: labelled fields, `role="alert"` for errors, keyboard-reachable actions.
@@ -163,5 +188,7 @@ Point `DATA_DIR` at a temporary folder when you run migrations or try things by 
 
 1. Studio UI for tracks, effect chains, the master bus, waveforms, analysis, and renders (the engine and REST API are in place).
 2. Automatic stem role detection, and loudness-targeted mastering that uses `target_lufs` and `true_peak_ceiling_db`.
-3. AI assistants: Codex CLI and Ollama adapters behind one interface, chosen by `settings.ai_provider`.
-4. MCP server exposing `app/services` operations as tools.
+3. ~~AI assistants: Codex CLI and Ollama adapters behind one interface, chosen by `settings.ai_provider`.~~ Done: `app/agents`, see [docs/assistants.md](docs/assistants.md).
+4. ~~MCP server exposing `app/services` operations as tools.~~ Done: `app/tools` + `app/mcp`, see [docs/mcp/README.md](docs/mcp/README.md).
+5. ~~Hybrid agent orchestration: routed Ollama and Codex planning, validated plans, deterministic execution, approval, revert.~~ Done: `app/agents/orchestrator.py`, see [docs/agents.md](docs/agents.md).
+6. Phase 7: SSE event stream, the agent panel in the studio, and validation of the hardware profiles on a Mac mini M2 with 8 GB.

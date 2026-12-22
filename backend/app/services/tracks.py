@@ -13,17 +13,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audio import analysis, dsp, io, mixer, waveform
-from app.audio.effects import dump_chain, parse_chain
+from app.audio.effects import Effect, dump_chain, parse_chain
 from app.audio.types import AudioError
 from app.core.config import settings
+from app.db.types import utcnow
 from app.models import AudioSession, Project, Track
-from app.services import workspace
+from app.services import sessions, workspace
 
 _CHUNK = 1 << 20
 _UNSAFE = re.compile(r"[^A-Za-z0-9._ -]+")
@@ -194,6 +195,7 @@ def import_tracks(
                 f"The imported files differ in length by {max(durations) - min(durations):.2f} s. "
                 "Stems bounced from one session are usually the same length; check alignment."
             )
+        sessions.bump_revision(db, session)
         db.commit()
     except BaseException:
         db.rollback()
@@ -220,11 +222,21 @@ def _warnings(filename: str, info: io.AudioInfo, session: AudioSession) -> list[
     return notes
 
 
-def update_track(db: Session, project: Project, track: Track, changes: dict[str, object]) -> Track:
+def update_track(
+    db: Session,
+    project: Project,
+    track: Track,
+    changes: dict[str, object],
+    *,
+    expected_revision: int | None = None,
+) -> Track:
+    """Change mixer settings. With ``expected_revision``, refuse if the session moved on."""
     if "effects" in changes:
         changes["effects"] = dump_chain(parse_chain(changes["effects"]))
+    sessions.bump_revision(db, track.session, expected_revision)
     for field, value in changes.items():
         setattr(track, field, value)
+    project.updated_at = utcnow()
     db.commit()
     db.refresh(track)
     workspace.write_metadata(project)
@@ -236,6 +248,7 @@ def delete_track(db: Session, project: Project, track: Track) -> Path | None:
     source = track_path(project, track)
     peaks_file = waveform_path(project, track)
     playback = playback_path(project, track)
+    sessions.bump_revision(db, track.session)
     db.delete(track)
     db.commit()
     db.expire(project)
@@ -249,6 +262,102 @@ def delete_track(db: Session, project: Project, track: Track) -> Path | None:
     peaks_file.unlink(missing_ok=True)
     playback.unlink(missing_ok=True)
     return target
+
+
+def align_tracks(
+    db: Session,
+    project: Project,
+    session: AudioSession,
+    offsets: dict[int, float],
+    *,
+    expected_revision: int | None = None,
+) -> None:
+    """Set several start offsets in one change. Every id must be a track of the session."""
+    by_id = {track.id: track for track in session.tracks}
+    missing = [track_id for track_id in offsets if track_id not in by_id]
+    if missing:
+        raise LookupError(f"Track {missing[0]} is not in this session")
+    sessions.bump_revision(db, session, expected_revision)
+    for track_id, offset in offsets.items():
+        by_id[track_id].start_offset_seconds = offset
+    project.updated_at = utcnow()
+    db.commit()
+    workspace.write_metadata(project)
+
+
+def set_master(
+    db: Session,
+    project: Project,
+    session: AudioSession,
+    *,
+    gain_db: float,
+    effects: list[Effect],
+    expected_revision: int | None = None,
+) -> None:
+    """Replace the master bus gain and chain."""
+    sessions.bump_revision(db, session, expected_revision)
+    session.master_gain_db = gain_db
+    session.master_effects = dump_chain(effects)
+    project.updated_at = utcnow()
+    db.commit()
+    workspace.write_metadata(project)
+
+
+MIX_SETTING_FIELDS = ("gain_db", "pan", "mute", "solo", "effects")
+
+
+def capture_mix_settings(session: AudioSession) -> dict[str, Any]:
+    """The session's mixer settings (track faders, pans, mute, solo, chains, and the master
+    bus) at its current revision, as plain JSON. ``restore_mix_settings`` puts them back."""
+    return {
+        "session_id": session.id,
+        "revision": session.revision,
+        "master": {
+            "gain_db": session.master_gain_db,
+            "effects": list(session.master_effects or []),
+        },
+        "tracks": {
+            str(track.id): {name: getattr(track, name) for name in MIX_SETTING_FIELDS}
+            for track in session.tracks
+        },
+    }
+
+
+def restore_mix_settings(
+    db: Session,
+    project: Project,
+    session: AudioSession,
+    snapshot: dict[str, Any],
+    *,
+    expected_revision: int,
+) -> int:
+    """Put back settings captured by ``capture_mix_settings``, in one change (one revision).
+
+    Tracks deleted since the snapshot are skipped; tracks added since keep their settings.
+    Refuses with ``RevisionConflictError`` if the session moved past ``expected_revision``.
+    Returns the new revision.
+    """
+    saved_tracks: dict[str, dict[str, Any]] = snapshot.get("tracks", {})
+    master = snapshot.get("master", {})
+    master_effects = dump_chain(parse_chain(master.get("effects", [])))
+    track_values = {
+        track.id: (track, saved_tracks[str(track.id)])
+        for track in session.tracks
+        if str(track.id) in saved_tracks
+    }
+    for _, values in track_values.values():
+        values["effects"] = dump_chain(parse_chain(values.get("effects", [])))
+    revision = sessions.bump_revision(db, session, expected_revision)
+    for track, values in track_values.values():
+        for name in MIX_SETTING_FIELDS:
+            if name in values:
+                setattr(track, name, values[name])
+    session.master_gain_db = float(master.get("gain_db", session.master_gain_db))
+    session.master_effects = master_effects
+    project.updated_at = utcnow()
+    db.commit()
+    workspace.write_metadata(project)
+    return revision
 
 
 def get_waveform(project: Project, track: Track, buckets: int) -> waveform.WaveformPeaks:

@@ -3,7 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#101114" />
+    <script>
+      // Apply the saved theme before the first paint (dark first). See src/design/preferences.tsx.
+      (function () {
+        var theme = "dark";
+        try {
+          var stored = JSON.parse(localStorage.getItem("mixsmith.appearance") || "{}");
+          theme = stored.theme || "dark";
+          if (stored.motion === "reduced") document.documentElement.dataset.motion = "reduced";
+        } catch (e) {}
+        if (theme === "system") {
+          theme = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+      })();
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Mixsmith</title>
   </head>

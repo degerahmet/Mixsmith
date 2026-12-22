@@ -96,12 +96,16 @@ export class PlaybackEngine {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
   private masterTap: StereoTap | null = null;
+  /** Listening volume after the master tap: changes what you hear, never the mix or meters. */
+  private output: GainNode | null = null;
+  private outputVolume = 1;
   private readonly channels = new Map<number, Channel>();
   private masterGainDb = 0;
   private playing = false;
   private startContextTime = 0;
   private startPosition = 0;
   private endTimer: number | null = null;
+  private looping = false;
   private listeners = new Set<() => void>();
   private snapshot: EngineSnapshot = { playing: false, duration: 0, loads: new Map() };
 
@@ -135,7 +139,10 @@ export class PlaybackEngine {
     const context = new AudioContext();
     this.master = context.createGain();
     this.masterTap = new StereoTap(context);
-    this.master.connect(context.destination);
+    this.output = context.createGain();
+    this.output.gain.value = this.outputVolume;
+    this.output.connect(context.destination);
+    this.master.connect(this.output);
     this.master.connect(this.masterTap.input);
     this.master.gain.value = dbToGain(this.masterGainDb);
     this.context = context;
@@ -309,6 +316,11 @@ export class PlaybackEngine {
     const remaining = this.duration - this.position;
     this.endTimer = window.setTimeout(
       () => {
+        // Loop: start again from the top, on the same clock the sources use.
+        if (this.looping && this.duration > 0) {
+          this.seek(0);
+          return;
+        }
         this.pause();
         this.startPosition = this.duration;
         this.emit();
@@ -317,9 +329,35 @@ export class PlaybackEngine {
     );
   }
 
+  /** Play the session again from the start when it reaches the end. */
+  setLoop(loop: boolean) {
+    this.looping = loop;
+  }
+
+  get loop(): boolean {
+    return this.looping;
+  }
+
   private clearEnd() {
     if (this.endTimer !== null) window.clearTimeout(this.endTimer);
     this.endTimer = null;
+  }
+
+  /** Listening volume, 0 to 1. Local to this browser; the session's master gain is unchanged. */
+  setOutputVolume(volume: number) {
+    this.outputVolume = Math.min(1, Math.max(0, volume));
+    if (this.output && this.context) {
+      this.output.gain.setTargetAtTime(this.outputVolume, this.context.currentTime, RAMP_SECONDS);
+    }
+  }
+
+  get volume(): number {
+    return this.outputVolume;
+  }
+
+  /** Ids of the channels the engine holds, in insertion order. */
+  get channelIds(): number[] {
+    return [...this.channels.keys()];
   }
 
   trackLevels(id: number): Level[] {
@@ -342,6 +380,7 @@ export class PlaybackEngine {
     void this.context?.close();
     this.context = null;
     this.master = null;
+    this.output = null;
     this.masterTap = null;
     this.emit();
   }

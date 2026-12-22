@@ -30,6 +30,9 @@ class AudioSession(Base):
     sample_rate: Mapped[int] = mapped_column(Integer)
     bit_depth: Mapped[int] = mapped_column(Integer)
     tempo_bpm: Mapped[float | None]
+    # Bumped by every change to the session, its tracks, or its master bus. Writers that
+    # pass the revision they last read get a conflict instead of overwriting newer edits.
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     master_gain_db: Mapped[float] = mapped_column(default=0.0, server_default="0")
     # Ordered master effect chain, validated by app.audio.effects.parse_chain.
     master_effects: Mapped[list[dict[str, Any]]] = mapped_column(

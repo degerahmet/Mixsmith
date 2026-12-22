@@ -90,6 +90,8 @@ class AudioSessionRead(BaseModel):
     sample_rate: int
     bit_depth: int
     tempo_bpm: float | None
+    # Bumped by every change to the session; see app.services.sessions.
+    revision: int
     created_at: datetime
     updated_at: datetime
 

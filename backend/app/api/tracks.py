@@ -29,7 +29,7 @@ from app.schemas.audio import (
     TrackRead,
     TrackUpdate,
 )
-from app.services import tracks, workspace
+from app.services import tracks
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["tracks"])
 
@@ -182,15 +182,11 @@ def align_tracks(
 ) -> list[TrackRead]:
     project = get_project(db, project_id)
     session = get_session(db, project, session_id)
-    by_id = {track.id: track for track in session.tracks}
-    missing = [item.track_id for item in payload.offsets if item.track_id not in by_id]
-    if missing:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Track {missing[0]} is not in this session")
-    for item in payload.offsets:
-        by_id[item.track_id].start_offset_seconds = item.start_offset_seconds
-    project.updated_at = utcnow()
-    db.commit()
-    workspace.write_metadata(get_project(db, project_id))
+    offsets = {item.track_id: item.start_offset_seconds for item in payload.offsets}
+    try:
+        tracks.align_tracks(db, project, session, offsets)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return [to_read(project, track) for track in get_session(db, project, session_id).tracks]
 
 
@@ -216,11 +212,7 @@ def update_master(
 ) -> MasterBus:
     project = get_project(db, project_id)
     session = get_session(db, project, session_id)
-    session.master_gain_db = payload.gain_db
-    session.master_effects = dump_chain(payload.effects)
-    project.updated_at = utcnow()
-    db.commit()
-    workspace.write_metadata(get_project(db, project_id))
+    tracks.set_master(db, project, session, gain_db=payload.gain_db, effects=payload.effects)
     return MasterBus(gain_db=session.master_gain_db, effects=parse_chain(session.master_effects))
 
 
@@ -268,7 +260,6 @@ def update_track(project_id: str, track_id: int, payload: TrackUpdate, db: Sessi
     changes: dict[str, object] = payload.model_dump(exclude_unset=True)
     if "effects" in changes and payload.effects is not None:
         changes["effects"] = dump_chain(payload.effects)
-    project.updated_at = utcnow()
     return to_read(project, tracks.update_track(db, project, track, changes))
 
 

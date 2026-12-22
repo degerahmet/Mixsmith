@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,12 +23,38 @@ TAGS = [
     },
     {"name": "renders", "description": "Offline mixdowns to previews/ and exports/."},
     {"name": "audio", "description": "What the audio engine supports."},
+    {
+        "name": "assistant",
+        "description": "AI assistants (OpenAI Codex CLI in the cloud, Ollama on this machine), "
+        "their settings, and per-project conversations streamed as NDJSON.",
+    },
+    {
+        "name": "agent",
+        "description": "Hybrid agent orchestration: routed local (Ollama) or advanced (Codex) "
+        "planning, validated plans, deterministic execution, approval, and revert.",
+    },
     {"name": "system", "description": "Version and local data locations."},
     {"name": "auth", "description": "Optional accounts (not used by the studio)."},
     {"name": "users", "description": "The current user."},
     {"name": "items", "description": "Example CRUD resource owned by the current user."},
     {"name": "health", "description": "Liveness, database check, and version."},
 ]
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # Imported here so the orchestrator (threads, providers) is built only by a running server.
+    from app.agents.orchestrator import get_orchestrator
+
+    orchestrator = get_orchestrator()
+    try:
+        interrupted = orchestrator.recover()
+        if interrupted:
+            logger.warning("Marked %d interrupted agent execution(s) as failed", interrupted)
+    except Exception:
+        logger.exception("Could not check for interrupted agent executions")
+    yield
+    orchestrator.shutdown()
 
 
 def create_app() -> FastAPI:
@@ -38,6 +66,7 @@ def create_app() -> FastAPI:
         version=APP_VERSION,
         description="Local-first AI mixing and mastering studio.",
         openapi_tags=TAGS,
+        lifespan=lifespan,
     )
     # Tokens travel in the Authorization header, not cookies, so credentials stay off.
     app.add_middleware(
