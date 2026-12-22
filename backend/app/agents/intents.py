@@ -7,9 +7,10 @@ model cannot change anything while answering one. Rules read English, plus a sma
 Turkish words mapped onto it.
 
 When a request would change a track and the words fit several tracks ("the bass" with a
-"Bass DI" and a "Bass Amp"), ``ambiguous_tracks`` lists them and the runtime asks.
+"Bass DI" and a "Bass Amp"), ``ambiguous_track_ids`` lists them and the runtime asks.
 """
 
+# ruff: noqa: RUF001  (Turkish letters are intended)
 import re
 from dataclasses import dataclass, field
 from typing import Literal
@@ -193,14 +194,13 @@ def detect(
     if vocal and (mixing or asks_for_change or question):
         found.append("vocal_processing")
     mentioned = resolve_tracks(text, facts)
-    if vocal:
-        others = [
-            role for role in ROLE_SYNONYMS if role != "vocal" and set(ROLE_SYNONYMS[role]) & set(words(text))
-        ]
-        others = [role for role in others if role in words(text) or f"{role}s" in words(text)]
-    else:
-        others = ["mix"]
-    if mixing and others and not mastering and not found_only_undo(found):
+    # "Make the vocals clearer" is vocal work; "balance vocals and drums" is mixing too.
+    tokens = set(words(text))
+    others = any(
+        role in tokens or f"{role}s" in tokens for role in ROLE_SYNONYMS if role != "vocal"
+    )
+    undo_only = found == ["revision_management"]
+    if mixing and not mastering and not undo_only and (others or not vocal):
         found.append("mixing")
     if QUALITY.search(text):
         found.append("quality_review")
@@ -240,7 +240,3 @@ def detect(
         ambiguous_track_ids=ambiguous,
         reasons=reasons or [f"matched {', '.join(found)}"],
     )
-
-
-def found_only_undo(found: list[Intent]) -> bool:
-    return found == ["revision_management"]

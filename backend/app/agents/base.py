@@ -35,6 +35,7 @@ AgentErrorCode = Literal[
     "invalid_request",  # bad input from the caller
     "context_overflow",  # the conversation no longer fits the model's context
     "tool_loop_limit",  # the model kept calling tools past the configured bound
+    "out_of_memory",  # the local model does not fit in memory
     "timeout",
     "cancelled",
     "provider_error",  # anything else the provider reported

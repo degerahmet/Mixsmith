@@ -29,6 +29,15 @@ logger = logging.getLogger(__name__)
 FOLDER_FOR_KIND = {"preview": "previews", "export": "exports"}
 EXTENSIONS = {"wav": ".wav", "flac": ".flac", "aiff": ".aiff"}
 INTERRUPTED = "Interrupted: the server stopped before this render finished"
+CANCELLED = "Cancelled"
+
+# Renders asked to stop while running. The mixer cannot be interrupted, so the worker
+# checks before it writes and before it reports the file as done.
+_cancel_requested: set[str] = set()
+
+
+class RenderCancelledError(Exception):
+    pass
 
 
 def render_folder(project: Project, render: Render) -> Path:
@@ -74,8 +83,14 @@ def create_render(
     options: RenderCreate,
     *,
     expected_revision: int | None = None,
+    mix: dict[str, Any] | None = None,
+    mix_revision: int | None = None,
 ) -> Render:
     """Save a queued render and hand it to the worker pool.
+
+    ``mix`` renders an earlier ``snapshot()`` of this session instead of its current
+    settings (the "before" side of an assistant preview); ``mix_revision`` is the revision
+    it was taken at.
 
     With ``expected_revision``, refuse to render if the session changed since the caller
     read it, so the file matches the settings the caller looked at.
@@ -95,14 +110,33 @@ def create_render(
         duration_seconds=options.duration_seconds,
         tail_seconds=options.tail_seconds,
         worker_pid=os.getpid(),
-        session_revision=session.revision,
-        mix=snapshot(project, session),
+        session_revision=session.revision if mix is None else mix_revision,
+        mix=mix if mix is not None else snapshot(project, session),
     )
     db.add(render)
     db.commit()
     db.refresh(render)
     jobs.submit(render.id, run_render, render.id)
     return render
+
+
+def cancel_render(db: Session, render: Render) -> bool:
+    """Stop a render of this process. True if it was still queued or running."""
+    if render.status not in ("queued", "running") or not jobs.is_active(render.id):
+        return False
+    if jobs.cancel(render.id):
+        render.status = "failed"
+        render.error = CANCELLED
+        render.finished_at = utcnow()
+        db.commit()
+    else:
+        _cancel_requested.add(render.id)
+    return True
+
+
+def _check_cancelled(render_id: str) -> None:
+    if render_id in _cancel_requested:
+        raise RenderCancelledError(CANCELLED)
 
 
 def _owner_gone(render: Render) -> bool:
@@ -223,7 +257,9 @@ def run_render(render_id: str) -> None:
                 duration_seconds=render.duration_seconds,
                 tail_seconds=render.tail_seconds,
             )
+            _check_cancelled(render_id)
             audio = mixer.render(mix_tracks, master, options)
+            _check_cancelled(render_id)
             render.file_name = _file_name(render)
             target = render_file(project, render)
             assert target is not None
@@ -236,14 +272,19 @@ def run_render(render_id: str) -> None:
             )
             written, rate = io.load(target)
             render.analysis = analysis.analyze(written, rate).model_dump(mode="json")
+            _check_cancelled(render_id)
             render.status = "done"
         except Exception as exc:
-            logger.exception("Render %s failed", render_id)
+            if not isinstance(exc, RenderCancelledError):
+                logger.exception("Render %s failed", render_id)
             if target is not None:
                 target.unlink(missing_ok=True)
             render.file_name = None
             render.status = "failed"
+            render.analysis = None
             render.error = str(exc) or exc.__class__.__name__
+        finally:
+            _cancel_requested.discard(render_id)
         render.finished_at = utcnow()
         try:
             db.commit()

@@ -6,10 +6,11 @@ renders in parallel and the API stays responsive. Jobs are keyed (by render id),
 lets the API tell a running job from one that died with a previous server process.
 """
 
+import contextlib
 import logging
 import threading
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from typing import Any
 
 from app.core.config import settings
@@ -47,6 +48,13 @@ def submit(key: str, fn: Callable[..., Any], *args: Any) -> Future[Any]:
     return future
 
 
+def cancel(key: str) -> bool:
+    """Drop a job that has not started yet. False if it is running, done, or unknown."""
+    with _lock:
+        future = _jobs.get(key)
+    return future is not None and future.cancel()
+
+
 def is_active(key: str) -> bool:
     """True while a job with this key is queued or running in this process."""
     with _lock:
@@ -59,7 +67,9 @@ def wait(key: str, timeout: float | None = None) -> None:
     with _lock:
         future = _jobs.get(key)
     if future is not None:
-        future.exception(timeout=timeout)
+        # A job cancelled while queued is over, too.
+        with contextlib.suppress(CancelledError):
+            future.exception(timeout=timeout)
 
 
 def shutdown() -> None:
