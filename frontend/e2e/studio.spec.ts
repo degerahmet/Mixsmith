@@ -49,6 +49,14 @@ test("separators resize panels with the mouse and keyboard, and the layout is ke
   await expect
     .poll(async () => (await panelSize(page, "channels")).width)
     .toBeGreaterThan(wider.width);
+  // The step is animated: wait until the panel rests before remembering its size.
+  await expect
+    .poll(async () => {
+      const { width } = await panelSize(page, "channels");
+      await page.waitForTimeout(100);
+      return (await panelSize(page, "channels")).width - width;
+    })
+    .toBe(0);
   const kept = await panelSize(page, "channels");
 
   await page.reload();
