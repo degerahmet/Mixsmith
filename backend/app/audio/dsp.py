@@ -1,6 +1,7 @@
 """Building blocks: gain, panning, channel conversion, resampling, filters, and limiting."""
 
 import math
+from collections.abc import Callable
 
 import librosa
 import numpy as np
@@ -138,6 +139,52 @@ def true_peak(audio: AudioBuffer, sample_rate: int) -> float:
     return float(peak_envelope(audio, sample_rate, true_peak=True).max())
 
 
+def stereo_width(
+    audio: AudioBuffer, sample_rate: int, *, width: float, mono_below_hz: float | None = None
+) -> AudioBuffer:
+    """Scale the side signal: 0 is mono, 1 leaves the image alone, 2 doubles the side.
+
+    With ``mono_below_hz`` the side signal is also high-passed (zero phase, so the stereo
+    image above the corner keeps its timing), which centers the low end. Mono input is
+    returned unchanged: widening it would invent stereo information that is not there.
+    The mid signal is never touched, so the mono sum stays exactly the same.
+    """
+    if audio.shape[0] == 1:
+        return audio
+    stereo = to_channels(audio, 2).astype(np.float64)
+    mid = (stereo[0] + stereo[1]) / 2.0
+    side = (stereo[0] - stereo[1]) / 2.0 * width
+    if mono_below_hz is not None and side.size > 32 and mono_below_hz < sample_rate / 2.0:
+        sos = signal.butter(2, mono_below_hz, btype="highpass", fs=sample_rate, output="sos")
+        side = signal.sosfiltfilt(sos, side)
+    return as_buffer(np.stack([mid + side, mid - side]))
+
+
+def saturate(
+    audio: AudioBuffer, sample_rate: int, *, drive_db: float, oversampling: int = 4
+) -> AudioBuffer:
+    """tanh saturation at a higher sample rate, so its harmonics do not alias back.
+
+    Level-matched like the ``saturation`` effect: the result is divided by the drive.
+    Works in overlapping chunks, so long files need little extra memory; the padding is
+    longer than the resampling filter, so chunk borders are exact.
+    """
+    factor = min(oversampling, oversampling_factor(sample_rate))
+    drive = db_to_gain(drive_db)
+    if factor <= 1:
+        return as_buffer(np.tanh(audio.astype(np.float64) * drive) / drive)
+    frames = audio.shape[1]
+    out = np.empty_like(audio)
+    for start in range(0, frames, _CHUNK_FRAMES):
+        stop = min(frames, start + _CHUNK_FRAMES)
+        lo = max(0, start - _CHUNK_PAD)
+        hi = min(frames, stop + _CHUNK_PAD)
+        up = signal.resample_poly(audio[:, lo:hi].astype(np.float64) * drive, factor, 1, axis=-1)
+        down = signal.resample_poly(np.tanh(up) / drive, 1, factor, axis=-1)
+        out[:, start:stop] = down[:, start - lo : stop - lo]
+    return out
+
+
 def limit(
     audio: AudioBuffer,
     sample_rate: int,
@@ -147,6 +194,7 @@ def limit(
     release_ms: float = 100.0,
     lookahead_ms: float = 5.0,
     true_peak_mode: bool = True,
+    on_gain: Callable[[FloatArray], None] | None = None,
 ) -> AudioBuffer:
     """Look-ahead brickwall limiter that keeps peaks at or below ``ceiling_db``.
 
@@ -156,6 +204,7 @@ def limit(
     recovers with an exponential release. With ``true_peak_mode`` the detector uses
     oversampled peaks, so inter-sample overs are caught too. A final clip at the ceiling
     catches anything the smoothing let through (rare, and only by a fraction of a dB).
+    ``on_gain`` receives the gain applied to each frame, for gain reduction metering.
     """
     x = apply_gain(audio, input_gain_db)
     frames = x.shape[1]
@@ -165,6 +214,8 @@ def limit(
     peaks = peak_envelope(x, sample_rate, true_peak=true_peak_mode)
     required = np.minimum(1.0, ceiling / np.maximum(peaks, 1e-12))
     if required.min() >= 1.0:
+        if on_gain is not None:
+            on_gain(np.ones(frames, dtype=np.float64))
         return x
 
     lookahead = max(1, round(lookahead_ms * sample_rate / 1000.0))
@@ -193,5 +244,7 @@ def limit(
     cumulative = np.concatenate([[0.0], np.cumsum(history)])
     smooth = (cumulative[lookahead + 1 :] - cumulative[:frames]) / (lookahead + 1)
 
+    if on_gain is not None:
+        on_gain(smooth)
     limited = x.astype(np.float64) * smooth
     return as_buffer(np.clip(limited, -ceiling, ceiling))
