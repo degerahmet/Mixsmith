@@ -19,11 +19,11 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    env:
-      # SQLite database and workspaces in a throwaway folder.
-      DATA_DIR: ${{ runner.temp }}/mixsmith-data
     steps:
       - uses: actions/checkout@v7
+      # SQLite database and workspaces in a throwaway folder. The runner context is not
+      # available in a job's env, so it is set here.
+      - run: echo "DATA_DIR=$RUNNER_TEMP/mixsmith-data" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

@@ -11,6 +11,7 @@ chains (which never touch the original audio), analyze, and write new renders.
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any, cast
 
 from pydantic import ValidationError
@@ -26,6 +27,7 @@ from app.audio.effects import (
     LowPassEffect,
     ParametricEQEffect,
     ReverbEffect,
+    SaturationEffect,
     parse_chain,
 )
 from app.audio.io import AudioFormat, WriteFormat
@@ -41,6 +43,7 @@ from app.tools.registry import (
     ForbiddenError,
     InvalidArgumentsError,
     NotFoundError,
+    ToolCategory,
     ToolContext,
     ToolRegistry,
     ToolSpec,
@@ -267,6 +270,21 @@ def list_tracks(ctx: ToolContext, args: m.SessionInput) -> m.TrackList:
         )
 
 
+def get_track_details(ctx: ToolContext, args: m.TrackDetailsInput) -> m.TrackDetails:
+    with ctx.db() as db, service_errors():
+        project = load_project(ctx, db, args.project_id)
+        track = load_track(db, project, args.track_id)
+        return m.TrackDetails(
+            project_id=project.id,
+            session_id=track.session_id,
+            revision=track.session.revision,
+            track=track_info(track),
+            analysis=analysis.AnalysisReport.model_validate(track.analysis)
+            if track.analysis
+            else None,
+        )
+
+
 def analyze_track(ctx: ToolContext, args: m.AnalyzeTrackInput) -> m.TrackAnalysis:
     with ctx.db() as db, service_errors():
         project = load_project(ctx, db, args.project_id)
@@ -489,6 +507,14 @@ def get_render(ctx: ToolContext, args: m.GetRenderInput) -> m.RenderResult:
         return render_result(project, render)
 
 
+def cancel_render(ctx: ToolContext, args: m.CancelRenderInput) -> m.RenderResult:
+    with ctx.db() as db, service_errors():
+        project = load_project(ctx, db, args.project_id)
+        render = load_render(db, project, args.render_id)
+        renders.cancel_render(db, render)
+        return render_result(project, render)
+
+
 # Comparison and mastering
 
 
@@ -558,11 +584,32 @@ _EFFECT_TARGET_NOTE = (
 )
 
 
+# Everything not named here changes a track or a chain ("mixing"). The same effect tools
+# work on the master bus, so mastering is a target, not a second set of tools.
+CATEGORIES: dict[str, ToolCategory] = {
+    "list_projects": "project",
+    "get_session": "project",
+    "list_tracks": "project",
+    "get_track_details": "project",
+    "analyze_track": "analysis",
+    "analyze_mix": "analysis",
+    "analyze_reference": "analysis",
+    "detect_frequency_masking": "analysis",
+    "get_mastering_metrics": "mastering",
+    "apply_limiter": "mastering",
+    "render_preview": "rendering",
+    "get_render": "rendering",
+    "cancel_render": "rendering",
+    "compare_audio_versions": "rendering",
+    "export_audio": "rendering",
+}
+
+
 def build_registry() -> ToolRegistry:
     registry = ToolRegistry()
 
     def add(spec: ToolSpec[Any, Any]) -> None:
-        registry.register(spec)
+        registry.register(replace(spec, category=CATEGORIES.get(spec.name, "mixing")))
 
     add(
         ToolSpec(
@@ -600,6 +647,19 @@ def build_registry() -> ToolRegistry:
             input_model=m.SessionInput,
             output_model=m.TrackList,
             handler=list_tracks,
+            read_only=True,
+            idempotent=True,
+        )
+    )
+    add(
+        ToolSpec(
+            name="get_track_details",
+            title="Get track details",
+            description="Get one track: mixer settings, the full effect chain with every "
+            "parameter, and its cached measurements if it was analyzed before.",
+            input_model=m.TrackDetailsInput,
+            output_model=m.TrackDetails,
+            handler=get_track_details,
             read_only=True,
             idempotent=True,
         )
@@ -710,6 +770,13 @@ def build_registry() -> ToolRegistry:
             LowPassEffect,
             "a low-pass filter (removes highs above frequency_hz)",
         ),
+        (
+            "apply_saturation",
+            "Apply saturation",
+            m.ApplySaturationInput,
+            SaturationEffect,
+            "soft saturation (adds harmonics and rounds peaks)",
+        ),
     )
     for name, title, effect_input, effect, what in effect_inputs:
         add(
@@ -769,6 +836,17 @@ def build_registry() -> ToolRegistry:
             output_model=m.RenderResult,
             handler=get_render,
             read_only=True,
+        )
+    )
+    add(
+        ToolSpec(
+            name="cancel_render",
+            title="Cancel render",
+            description="Stop a render that is queued or running. A finished render is kept.",
+            input_model=m.CancelRenderInput,
+            output_model=m.RenderResult,
+            handler=cancel_render,
+            idempotent=True,
         )
     )
     add(

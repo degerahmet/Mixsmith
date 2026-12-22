@@ -193,8 +193,8 @@ HEAVY_TOOLS = frozenset(
 # Writes a new file meant to leave the studio. Never destructive (it never overwrites
 # originals or other renders), but only run when the user asked for an export.
 OUTPUT_TOOLS = frozenset({"export_audio"})
-# Writes a preview file only; the session does not change.
-PREVIEW_TOOLS = frozenset({"render_preview"})
+# Write (or stop writing) a preview file only; the session does not change.
+PREVIEW_TOOLS = frozenset({"render_preview", "cancel_render"})
 
 
 def tool_risk(name: str, *, read_only: bool, destructive: bool) -> ToolRisk:
@@ -239,6 +239,7 @@ SAFE_RANGES: dict[str, dict[str, tuple[float, float]]] = {
     "apply_compression": {"makeup_gain_db": (0.0, 12.0), "ratio": (1.0, 20.0)},
     "apply_limiter": {"input_gain_db": (0.0, 12.0), "ceiling_db": (-6.0, 0.0)},
     "apply_reverb": {"wet_level": (0.0, 0.6)},
+    "apply_saturation": {"drive_db": (0.0, 18.0), "output_gain_db": (-12.0, 6.0)},
     "set_track_gain": {"gain_db": (-60.0, 12.0)},
 }
 # Largest change of a track's fader in one step, in dB.

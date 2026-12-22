@@ -21,6 +21,7 @@ from app.audio.effects import (
     LowPassEffect,
     ParametricEQEffect,
     ReverbEffect,
+    SaturationEffect,
 )
 from app.audio.io import AudioFormat, WriteFormat
 from app.schemas.audio import MAX_RENDER_SECONDS, MasterBus, RenderKind, RenderStatus
@@ -95,6 +96,10 @@ class ProjectInput(ToolInput):
 
 class SessionInput(ProjectInput):
     session_id: SessionId
+
+
+class TrackDetailsInput(ProjectInput):
+    track_id: TrackId
 
 
 class AnalyzeTrackInput(ProjectInput):
@@ -192,6 +197,7 @@ ApplyLimiterInput = _effect_input("ApplyLimiterInput", LimiterEffect, "Add a lim
 ApplyReverbInput = _effect_input("ApplyReverbInput", ReverbEffect, "Add a reverb")
 ApplyHighPassInput = _effect_input("ApplyHighPassInput", HighPassEffect, "Add a high-pass filter")
 ApplyLowPassInput = _effect_input("ApplyLowPassInput", LowPassEffect, "Add a low-pass filter")
+ApplySaturationInput = _effect_input("ApplySaturationInput", SaturationEffect, "Add saturation")
 
 
 class UpdateEffectInput(EffectTarget):
@@ -246,6 +252,10 @@ class ExportAudioInput(SessionInput):
 class GetRenderInput(ProjectInput):
     render_id: RenderId
     wait_seconds: WaitSeconds = 0.0
+
+
+class CancelRenderInput(ProjectInput):
+    render_id: RenderId
 
 
 class RenderSource(ToolInput):
@@ -370,6 +380,15 @@ class SessionDetail(BaseModel):
     tracks: list[TrackInfo]
     references: list[ReferenceFile]
     recent_renders: list[RenderInfo]
+
+
+class TrackDetails(BaseModel):
+    project_id: str
+    session_id: int
+    revision: int
+    track: "TrackInfo"
+    # Measurements of the untouched original, if it was analyzed before.
+    analysis: AnalysisReport | None
 
 
 class TrackList(BaseModel):
