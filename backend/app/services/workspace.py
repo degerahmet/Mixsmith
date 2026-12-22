@@ -4,7 +4,7 @@ Layout under DATA_DIR/projects/<project id>/:
 
     originals/    imported audio and stems, never modified
     references/   commercial tracks to compare the mix against
-    previews/     short renders for listening in the studio
+    previews/     short renders for listening in the studio, and waveform caches
     exports/      final mixes and masters
     session/      project.json and other session metadata
 
@@ -87,6 +87,22 @@ def write_metadata(project: Project) -> None:
                 "sample_rate": session.sample_rate,
                 "bit_depth": session.bit_depth,
                 "tempo_bpm": session.tempo_bpm,
+                "master": {"gain_db": session.master_gain_db, "effects": session.master_effects},
+                "tracks": [
+                    {
+                        "id": track.id,
+                        "name": track.name,
+                        "file": f"originals/{track.stored_filename}",
+                        "source_filename": track.source_filename,
+                        "start_offset_seconds": track.start_offset_seconds,
+                        "gain_db": track.gain_db,
+                        "pan": track.pan,
+                        "mute": track.mute,
+                        "solo": track.solo,
+                        "effects": track.effects,
+                    }
+                    for track in session.tracks
+                ],
             }
             for session in project.sessions
         ],

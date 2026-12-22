@@ -1,0 +1,325 @@
+"""Tracks: importing audio into a session, mixer settings, waveforms, and analysis.
+
+Imported files land in the project's originals/ folder under a new, unique name and are
+never written to again. Waveform overviews are cached in previews/waveforms/.
+"""
+
+import hashlib
+import json
+import re
+import shutil
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import BinaryIO
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.audio import analysis, dsp, io, mixer, waveform
+from app.audio.effects import dump_chain, parse_chain
+from app.audio.types import AudioError
+from app.core.config import settings
+from app.models import AudioSession, Project, Track
+from app.services import workspace
+
+_CHUNK = 1 << 20
+_UNSAFE = re.compile(r"[^A-Za-z0-9._ -]+")
+WAVEFORM_DIR = "waveforms"
+PLAYBACK_DIR = "playback"
+
+
+class ImportRejectedError(Exception):
+    """An uploaded file was rejected. Nothing from the request was kept."""
+
+    def __init__(self, message: str, *, too_large: bool = False) -> None:
+        super().__init__(message)
+        self.too_large = too_large
+
+
+@dataclass
+class Upload:
+    filename: str
+    stream: BinaryIO
+    start_offset_seconds: float = 0.0
+    role: str | None = None
+
+
+def originals_dir(project: Project) -> Path:
+    return workspace.workspace_path(project) / "originals"
+
+
+def track_path(project: Project, track: Track) -> Path:
+    """The original file of a track, refusing names that would leave originals/."""
+    folder = originals_dir(project)
+    path = (folder / track.stored_filename).resolve()
+    if path.parent != folder.resolve():
+        raise workspace.WorkspaceError(f"Track file {track.stored_filename!r} is outside {folder}")
+    return path
+
+
+def waveform_path(project: Project, track: Track) -> Path:
+    folder = workspace.workspace_path(project) / "previews" / WAVEFORM_DIR
+    return folder / f"{Path(track.stored_filename).name}.json"
+
+
+def playback_path(project: Project, track: Track) -> Path:
+    folder = workspace.workspace_path(project) / "previews" / PLAYBACK_DIR
+    return folder / f"{Path(track.stored_filename).stem}.flac"
+
+
+def playback_file(project: Project, track: Track) -> Path:
+    """A browser-friendly copy of the original for the studio's live playback.
+
+    Browsers cannot all decode AIFF, and more than two channels play inconsistently, so
+    the studio plays a stereo (or mono) 24-bit FLAC at the original sample rate. It is
+    made on first request and cached in previews/playback/.
+    """
+    target = playback_path(project, track)
+    if target.is_file():
+        return target
+    audio, rate = io.load(track_path(project, track))
+    if audio.shape[0] > 2:
+        audio = dsp.to_channels(audio, 2)
+    io.write(target, audio, rate, file_format="flac", bit_depth=24)
+    return target
+
+
+def safe_filename(name: str) -> str:
+    """A file name safe to store: no folders, no odd characters, never hidden or empty."""
+    base = Path(name.replace("\\", "/")).name
+    stem, suffix = Path(base).stem, Path(base).suffix.lower()
+    stem = _UNSAFE.sub("_", stem).strip(" ._-")[:100] or "audio"
+    return f"{stem}{suffix}"
+
+
+def _display_name(filename: str) -> str:
+    return (Path(filename.replace("\\", "/")).stem.strip() or "Track")[:200]
+
+
+def _receive(upload: Upload, folder: Path, max_bytes: int) -> tuple[Path, int, str]:
+    """Stream an upload to a temporary file in originals/. Returns (path, size, sha256)."""
+    suffix = Path(safe_filename(upload.filename)).suffix
+    temp = folder / f".incoming-{uuid.uuid4().hex}{suffix}"
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with temp.open("xb") as out:
+            while chunk := upload.stream.read(_CHUNK):
+                size += len(chunk)
+                if size > max_bytes:
+                    raise ImportRejectedError(
+                        f"{upload.filename} is larger than {max_bytes // (1 << 20)} MB",
+                        too_large=True,
+                    )
+                digest.update(chunk)
+                out.write(chunk)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    return temp, size, digest.hexdigest()
+
+
+def import_tracks(
+    db: Session, project: Project, session: AudioSession, uploads: Sequence[Upload]
+) -> tuple[list[Track], list[str]]:
+    """Import one or more files as tracks. All succeed, or none are kept.
+
+    Every file is validated (extension, contents, sample rate, channels) and probed, and
+    its waveform overview is generated. Returns the new tracks and any warnings.
+    """
+    if not uploads:
+        raise ImportRejectedError("Choose at least one audio file")
+    folder = originals_dir(project)
+    folder.mkdir(parents=True, exist_ok=True)
+    max_bytes = settings.max_upload_mb * (1 << 20)
+    written: list[Path] = []
+    warnings: list[str] = []
+    tracks: list[Track] = []
+    position = (
+        db.scalar(select(func.max(Track.position)).where(Track.session_id == session.id)) or -1
+    ) + 1
+    try:
+        for upload in uploads:
+            try:
+                io.format_for(Path(upload.filename))
+            except AudioError as exc:
+                raise ImportRejectedError(f"{upload.filename}: {exc}") from exc
+            temp, size, sha256 = _receive(upload, folder, max_bytes)
+            written.append(temp)
+            try:
+                info = io.probe(temp)
+                audio, rate = io.load(temp)
+            except AudioError as exc:
+                raise ImportRejectedError(f"{upload.filename}: {exc}") from exc
+
+            stored = f"{uuid.uuid4().hex[:8]}-{safe_filename(upload.filename)}"
+            final = folder / stored
+            temp.rename(final)
+            written[-1] = final
+
+            track = Track(
+                position=position,
+                name=_display_name(upload.filename),
+                role=upload.role,
+                source_filename=Path(upload.filename.replace("\\", "/")).name[:255],
+                stored_filename=stored,
+                format=info.format,
+                codec=info.codec[:64],
+                sample_rate=info.sample_rate,
+                channels=info.channels,
+                frames=audio.shape[1],
+                duration_seconds=audio.shape[1] / rate,
+                bit_depth=info.bit_depth,
+                file_size=size,
+                sha256=sha256,
+                start_offset_seconds=upload.start_offset_seconds,
+                effects=[],
+            )
+            peaks_file = waveform_path(project, track)
+            peaks_file.parent.mkdir(parents=True, exist_ok=True)
+            peaks_file.write_text(waveform.peaks(audio, rate).model_dump_json(), encoding="utf-8")
+            written.append(peaks_file)
+
+            warnings.extend(_warnings(upload.filename, info, session))
+            session.tracks.append(track)
+            tracks.append(track)
+            position += 1
+
+        durations = [t.duration_seconds for t in tracks]
+        if len(tracks) > 1 and max(durations) - min(durations) > 0.01:
+            warnings.append(
+                f"The imported files differ in length by {max(durations) - min(durations):.2f} s. "
+                "Stems bounced from one session are usually the same length; check alignment."
+            )
+        db.commit()
+    except BaseException:
+        db.rollback()
+        for path in written:
+            path.unlink(missing_ok=True)
+        raise
+    for track in tracks:
+        db.refresh(track)
+    workspace.write_metadata(project)
+    return tracks, warnings
+
+
+def _warnings(filename: str, info: io.AudioInfo, session: AudioSession) -> list[str]:
+    notes = []
+    if info.sample_rate != session.sample_rate:
+        notes.append(
+            f"{filename} is {info.sample_rate} Hz; it will be resampled to the session's "
+            f"{session.sample_rate} Hz when mixing."
+        )
+    if info.channels > 2:
+        notes.append(f"{filename} has {info.channels} channels; it will be downmixed to stereo.")
+    if info.format == "mp3":
+        notes.append(f"{filename} is lossy MP3. Use WAV, FLAC, or AIFF stems when you can.")
+    return notes
+
+
+def update_track(db: Session, project: Project, track: Track, changes: dict[str, object]) -> Track:
+    if "effects" in changes:
+        changes["effects"] = dump_chain(parse_chain(changes["effects"]))
+    for field, value in changes.items():
+        setattr(track, field, value)
+    db.commit()
+    db.refresh(track)
+    workspace.write_metadata(project)
+    return track
+
+
+def delete_track(db: Session, project: Project, track: Track) -> Path | None:
+    """Remove a track and move its original file to the trash folder."""
+    source = track_path(project, track)
+    peaks_file = waveform_path(project, track)
+    playback = playback_path(project, track)
+    db.delete(track)
+    db.commit()
+    db.expire(project)
+    workspace.write_metadata(project)
+    if not source.exists():
+        return None
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    target = workspace.trash_root() / f"{project.workspace_dir}-track-{track.id}-{stamp}"
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.move(source, target / source.name)
+    peaks_file.unlink(missing_ok=True)
+    playback.unlink(missing_ok=True)
+    return target
+
+
+def get_waveform(project: Project, track: Track, buckets: int) -> waveform.WaveformPeaks:
+    """The cached overview (regenerated if missing), merged down to ``buckets``."""
+    cache = waveform_path(project, track)
+    try:
+        peaks = waveform.WaveformPeaks.model_validate(json.loads(cache.read_text("utf-8")))
+    except (OSError, ValueError):
+        audio, rate = io.load(track_path(project, track))
+        peaks = waveform.peaks(audio, rate)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(peaks.model_dump_json(), encoding="utf-8")
+    return waveform.downsample(peaks, buckets)
+
+
+def mix_track(project: Project, track: Track) -> mixer.MixTrack:
+    return mixer.MixTrack(
+        path=track_path(project, track),
+        name=track.name,
+        start_offset_seconds=track.start_offset_seconds,
+        gain_db=track.gain_db,
+        pan=track.pan,
+        mute=track.mute,
+        solo=track.solo,
+        effects=tuple(parse_chain(track.effects)),
+    )
+
+
+def analyze_track(
+    db: Session, project: Project, track: Track, *, processed: bool = False, refresh: bool = False
+) -> analysis.AnalysisReport:
+    """Analyze a track's original file (cached), or the track after its chain, gain, and pan.
+
+    The original never changes, so its report is stored on the track. Processed reports
+    depend on settings that do change, so they are computed on every call.
+    """
+    if processed:
+        rate = track.session.sample_rate
+        return analysis.analyze(mixer.prepare_track(mix_track(project, track), rate), rate)
+    if track.analysis is not None and not refresh:
+        return analysis.AnalysisReport.model_validate(track.analysis)
+    audio, rate = io.load(track_path(project, track))
+    report = analysis.analyze(audio, rate)
+    track.analysis = report.model_dump(mode="json")
+    db.commit()
+    return report
+
+
+def session_masking(
+    project: Project, session: AudioSession, *, processed: bool = True
+) -> analysis.MaskingReport:
+    """Masking between the session's audible tracks, at the session sample rate."""
+    rate = session.sample_rate
+    pairs = [(track, mix_track(project, track)) for track in session.tracks]
+    playing = {id(item) for item in mixer.audible([item for _track, item in pairs])}
+    inputs = []
+    for track, item in pairs:
+        if id(item) not in playing:
+            continue
+        if processed:
+            audio = mixer.prepare_track(item, rate)
+        else:
+            raw, source_rate = io.load(item.path)
+            audio = dsp.resample(raw, source_rate, rate)
+        inputs.append(
+            analysis.MaskingInput(
+                id=track.id,
+                name=track.name,
+                audio=audio,
+                sample_rate=rate,
+                start_offset_seconds=track.start_offset_seconds,
+            )
+        )
+    return analysis.masking(inputs)

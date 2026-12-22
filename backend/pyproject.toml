@@ -13,6 +13,13 @@ dependencies = [
     "pyjwt~=2.15",
     "argon2-cffi~=25.1",
     "python-multipart~=0.0.35",
+    # Audio engine
+    "numpy~=2.5",
+    "scipy~=1.18",
+    "soundfile~=0.14",
+    "pedalboard~=0.9.26",
+    "pyloudnorm~=0.2.0",
+    "librosa~=1.0",
 ]
 
 [project.optional-dependencies]
@@ -49,6 +56,11 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 exclude = ["^alembic/", "^tests/"]
+
+[[tool.mypy.overrides]]
+# Audio libraries without type information.
+module = ["soundfile", "pyloudnorm", "scipy", "scipy.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

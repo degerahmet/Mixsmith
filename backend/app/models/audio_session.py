@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -9,12 +9,14 @@ from app.db.types import UTCDateTime, utcnow
 
 if TYPE_CHECKING:
     from app.models.project import Project
+    from app.models.render import Render
+    from app.models.track import Track
 
 
 class AudioSession(Base):
     """One mix of a project, such as "Main mix" or "Radio edit".
 
-    Later work hangs tracks, processing chains, and renders off a session.
+    A session holds tracks, a master bus (gain plus an effect chain), and renders.
     """
 
     __tablename__ = "audio_sessions"
@@ -28,6 +30,11 @@ class AudioSession(Base):
     sample_rate: Mapped[int] = mapped_column(Integer)
     bit_depth: Mapped[int] = mapped_column(Integer)
     tempo_bpm: Mapped[float | None]
+    master_gain_db: Mapped[float] = mapped_column(default=0.0, server_default="0")
+    # Ordered master effect chain, validated by app.audio.effects.parse_chain.
+    master_effects: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, server_default="[]"
+    )
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, server_default=func.now()
     )
@@ -36,3 +43,15 @@ class AudioSession(Base):
     )
 
     project: Mapped["Project"] = relationship(back_populates="sessions")
+    tracks: Mapped[list["Track"]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="(Track.position, Track.id)",
+    )
+    renders: Mapped[list["Render"]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="Render.created_at.desc()",
+    )

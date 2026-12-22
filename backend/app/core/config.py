@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app import __version__
@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     secret_key: str = DEV_SECRET_KEY
     access_token_expire_minutes: int = 60
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+    # Renders running at the same time, each on its own worker thread.
+    audio_workers: int = Field(default=2, ge=1, le=32)
+    # Largest single audio file accepted on import, in megabytes.
+    max_upload_mb: int = Field(default=2048, ge=1)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

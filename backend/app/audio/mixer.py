@@ -1,0 +1,124 @@
+"""Deterministic offline multitrack rendering.
+
+For each audible track: decode, convert to the mix sample rate, run its effect chain,
+apply its gain and pan (which makes it stereo), and place it on the timeline at its start
+offset. The summed bus then goes through the master gain and master chain.
+
+The mix is always built from time zero, then the requested window is cut out. That way a
+preview of the chorus sounds exactly like the chorus in the full export, even with
+compressors or reverbs on the master that depend on what came before.
+"""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from app.audio import dsp, io
+from app.audio.effects import Effect, apply_chain
+from app.audio.types import AudioBuffer, AudioError
+
+Loader = Callable[[Path], tuple[AudioBuffer, int]]
+
+
+@dataclass(frozen=True)
+class MixTrack:
+    """One track as the mixer sees it."""
+
+    path: Path
+    name: str = ""
+    # Where the file's first sample lands on the timeline. Negative trims the start.
+    start_offset_seconds: float = 0.0
+    gain_db: float = 0.0
+    pan: float = 0.0
+    mute: bool = False
+    solo: bool = False
+    effects: Sequence[Effect] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class MasterBus:
+    gain_db: float = 0.0
+    effects: Sequence[Effect] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class RenderOptions:
+    sample_rate: int = 48_000
+    channels: int = 2
+    start_seconds: float = 0.0
+    # None renders to the end of the last audible track, plus the tail.
+    duration_seconds: float | None = None
+    # Extra time after the last track so reverb and release tails ring out.
+    tail_seconds: float = 0.0
+
+
+def audible(tracks: Sequence[MixTrack]) -> list[MixTrack]:
+    """Tracks that sound: when any track is soloed, only soloed ones; muted never sound."""
+    soloing = any(track.solo and not track.mute for track in tracks)
+    return [track for track in tracks if not track.mute and (track.solo or not soloing)]
+
+
+def prepare_track(
+    track: MixTrack, sample_rate: int, *, tail_seconds: float = 0.0, loader: Loader = io.load
+) -> AudioBuffer:
+    """Decode, resample, run the chain, and apply gain and pan. Returns stereo audio."""
+    audio, source_rate = loader(track.path)
+    audio = dsp.resample(audio, source_rate, sample_rate)
+    if audio.shape[0] > 2:
+        audio = dsp.to_channels(audio, 2)
+    if tail_seconds > 0:
+        tail = np.zeros((audio.shape[0], round(tail_seconds * sample_rate)), dtype=np.float32)
+        audio = np.concatenate([audio, tail], axis=1)
+    audio = apply_chain(track.effects, audio, sample_rate)
+    audio = dsp.apply_gain(audio, track.gain_db)
+    return dsp.pan(audio, track.pan)
+
+
+def render(
+    tracks: Sequence[MixTrack],
+    master: MasterBus,
+    options: RenderOptions,
+    *,
+    loader: Loader = io.load,
+) -> AudioBuffer:
+    """Mix tracks into one buffer shaped ``(options.channels, frames)``."""
+    if options.channels not in (1, 2):
+        raise AudioError("Renders are mono or stereo")
+    if options.start_seconds < 0:
+        raise AudioError("Render start cannot be negative")
+    rate = options.sample_rate
+    playing = audible(tracks)
+
+    prepared: list[tuple[int, AudioBuffer]] = []
+    end = 0
+    for track in playing:
+        audio = prepare_track(track, rate, tail_seconds=options.tail_seconds, loader=loader)
+        offset = round(track.start_offset_seconds * rate)
+        prepared.append((offset, audio))
+        end = max(end, offset + audio.shape[1])
+
+    start = round(options.start_seconds * rate)
+    if options.duration_seconds is not None:
+        stop = start + round(options.duration_seconds * rate)
+    else:
+        if not playing:
+            raise AudioError("Nothing to render: every track is muted or the session is empty")
+        stop = end
+    if stop <= start:
+        raise AudioError("The render window is empty")
+
+    bus = np.zeros((2, stop), dtype=np.float64)
+    for offset, audio in prepared:
+        # Clip the track to the timeline [0, stop).
+        src_start = max(0, -offset)
+        dst_start = max(0, offset)
+        length = min(audio.shape[1] - src_start, stop - dst_start)
+        if length > 0:
+            bus[:, dst_start : dst_start + length] += audio[:, src_start : src_start + length]
+
+    mixed = dsp.apply_gain(bus.astype(np.float32), master.gain_db)
+    mixed = apply_chain(master.effects, mixed, rate)
+    mixed = dsp.to_channels(mixed, 2)[:, start:stop]
+    return np.ascontiguousarray(dsp.to_channels(mixed, options.channels))

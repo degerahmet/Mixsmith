@@ -20,6 +20,7 @@ frontend/  React 19 + TypeScript + Vite + TanStack Query + React Router (plain C
 backend/   FastAPI + SQLAlchemy 2 + Alembic + Pydantic v2, SQLite
   app/
     api/        HTTP routers, thin: validate input, call services, shape output
+    audio/      The audio engine: pure DSP on files and NumPy arrays, no DB or HTTP
     services/   Business logic shared by API, CLI scripts, and (later) the MCP server
     models/     SQLAlchemy models (import every model in models/__init__.py)
     schemas/    Pydantic request/response models
@@ -40,6 +41,7 @@ DATA_DIR/
     originals/                 imported audio and stems, read-only by convention
     references/                reference tracks
     previews/                  short renders for the studio
+      waveforms/<file>.json    cached waveform peaks per imported file
     exports/                   final mixes and masters
     session/project.json       readable mirror of the project row (SQLite is the source of truth)
   trash/<project-id>-<time>/   workspaces of deleted projects (moved, not deleted)
@@ -53,6 +55,9 @@ DATA_DIR/
 
 - `Project`: id (UUID string), name, description, `settings` (JSON, validated by `schemas.project.ProjectSettings`), `workspace_dir`, timestamps.
 - `AudioSession`: a mix of a project ("Main mix", "Radio edit"), with sample rate, bit depth, and tempo. Every new project gets a "Main mix". Tracks, processing chains, and renders will hang off sessions.
+- `Track`: an imported file or stem in a session: file facts (format, sample rate, channels, frames, bit depth, sha256), its name in `originals/`, mixer settings (`start_offset_seconds`, `gain_db`, `pan`, `mute`, `solo`), an ordered `effects` chain (JSON), and a cached `analysis` of the original.
+- `AudioSession` also holds the master bus: `master_gain_db` and `master_effects`.
+- `Render`: an offline mixdown (`preview` to `previews/`, `export` to `exports/`) with status (`queued`, `running`, `done`, `failed`), output options, a `mix` snapshot of every setting used, and an `analysis` of the written file.
 - `User` and `Item` come from the original starter kit (optional JWT auth plus an example resource). The studio does not use them. Do not make studio features depend on them.
 
 ### API
@@ -65,16 +70,37 @@ DATA_DIR/
 | `GET/PATCH/DELETE /api/projects/{id}` | Open (recreates missing folders), rename or edit notes, delete |
 | `GET/PATCH /api/projects/{id}/settings` | Read or partially update project settings |
 | `GET/POST /api/projects/{id}/sessions` | List or add audio sessions |
+| `GET/POST /api/projects/{id}/sessions/{sid}/tracks` | List tracks, or import files (multipart `files`, optional `start_offsets`, `roles`) |
+| `PUT /api/projects/{id}/sessions/{sid}/alignment` | Set several start offsets at once |
+| `GET/PUT /api/projects/{id}/sessions/{sid}/master` | Master bus gain and effect chain |
+| `GET /api/projects/{id}/sessions/{sid}/masking` | Frequency masking between audible tracks |
+| `GET/POST /api/projects/{id}/sessions/{sid}/renders` | List renders, or queue one (202) |
+| `GET/PATCH/DELETE /api/projects/{id}/tracks/{tid}` | Read, change mixer settings and chain, remove (file goes to trash) |
+| `GET /api/projects/{id}/tracks/{tid}/file`, `/waveform`, `/analysis` | Original file, peaks, measurements (`processed`, `refresh`) |
+| `GET /api/projects/{id}/tracks/{tid}/playback` | Cached stereo FLAC copy for browser playback (any input format) |
+| `GET/DELETE /api/projects/{id}/renders/{rid}`, `GET .../file` | Render status and analysis, delete, download |
+| `GET /api/audio/capabilities` | Supported formats and effects, FFmpeg availability |
 
 Errors always have the shape `{"detail": "..."}`. Validation errors add `errors: [{field, message}]`.
 
 ### Frontend routes
 
 - `/projects`: create, open, rename, and delete projects
-- `/studio/:projectId`: the studio for one project (tracks placeholder, sessions, project settings, workspace folders)
+- `/studio/:projectId`: the studio for one project: multitrack waveforms (WaveSurfer.js), Web Audio playback with live gain, pan, mute, solo and real meters (effects are heard only in renders), mixer, track and mix analysis, renders and export, rule-based suggestions, and the assistant panel placeholder. Studio components live in `src/components/studio/`, playback in `src/audio/`.
 - `/settings`: app version and data locations
 
 `src/api/` holds typed fetch functions (types in `api/types.ts` mirror the Pydantic schemas), `src/hooks/` holds TanStack Query hooks, `src/components/` holds reusable UI, and `src/pages/` holds routes.
+
+### Audio engine (`app/audio/`)
+
+- Buffers are `float32` shaped `(channels, frames)`; `app.audio.types` has helpers.
+- `io`: probe, decode (libsndfile, then Pedalboard, then FFmpeg if installed), validate (8-384 kHz, 1-8 channels), and write WAV, FLAC, or AIFF atomically (16-bit gets seeded TPDF dither).
+- `dsp`: gain, pan (constant power for mono, balance for stereo), channel conversion, SoX resampling via librosa, Butterworth filters, oversampled true peak, look-ahead true-peak limiter.
+- `effects`: Pydantic effect models with a `type` tag (`gain`, `pan`, `highpass`, `lowpass`, `eq`, `compressor`, `limiter`, `reverb`, `saturation`). Use `parse_chain` and `dump_chain` to move chains through JSON. Pedalboard provides EQ, compression, reverb, and saturation.
+- `analysis`: loudness (pyloudnorm), levels, dynamics, spectrum, clipping, stereo, silence, masking.
+- `mixer`: `render(tracks, master, options)`. Builds the mix from time zero and then cuts the requested window, so previews match exports.
+- Everything must stay deterministic: no unseeded randomness, and create plugins fresh for each call.
+- Renders run on the thread pool in `app/services/jobs.py` (size `AUDIO_WORKERS`). Other heavy endpoints are plain `def`, so FastAPI runs them in its thread pool, off the event loop.
 
 ## Coding conventions
 
@@ -135,8 +161,7 @@ Point `DATA_DIR` at a temporary folder when you run migrations or try things by 
 
 ## Roadmap (next foundations)
 
-1. Audio import: upload files and stems into `originals/`, plus a `Track` model per session (probe format, duration, channels).
-2. Analysis: loudness (LUFS, true peak), spectrum, and stem roles.
-3. Programmatic mix and master chain rendering to `previews/` and `exports/`.
-4. AI assistants: Codex CLI and Ollama adapters behind one interface, chosen by `settings.ai_provider`.
-5. MCP server exposing `app/services` operations as tools.
+1. Studio UI for tracks, effect chains, the master bus, waveforms, analysis, and renders (the engine and REST API are in place).
+2. Automatic stem role detection, and loudness-targeted mastering that uses `target_lufs` and `true_peak_ceiling_db`.
+3. AI assistants: Codex CLI and Ollama adapters behind one interface, chosen by `settings.ai_provider`.
+4. MCP server exposing `app/services` operations as tools.

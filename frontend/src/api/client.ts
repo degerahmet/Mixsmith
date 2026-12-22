@@ -15,6 +15,8 @@ interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   json?: unknown;
   form?: Record<string, string>;
+  /** Multipart upload; the browser sets the boundary header itself. */
+  formData?: FormData;
   signal?: AbortSignal;
 }
 
@@ -26,6 +28,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     body = JSON.stringify(options.json);
   } else if (options.form) {
     body = new URLSearchParams(options.form);
+  } else if (options.formData) {
+    body = options.formData;
   }
 
   let response: Response;

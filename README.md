@@ -4,7 +4,7 @@ A local-first, open-source AI mixing and mastering studio. Import your audio and
 
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 
-> **Status: early foundation.** Projects, sessions, project settings, and local workspaces work today. Audio import, analysis, rendering, AI assistants, and the MCP server are next (see [AGENTS.md](AGENTS.md#roadmap-next-foundations)).
+> **Status: early foundation.** Projects, sessions, local workspaces, and the audio engine (import, analysis, effects, offline rendering) work through the API. The studio UI for the engine, AI assistants, and the MCP server are next (see [AGENTS.md](AGENTS.md#roadmap-next-foundations)).
 
 ## Features
 
@@ -12,6 +12,10 @@ A local-first, open-source AI mixing and mastering studio. Import your audio and
 - A workspace folder per project on your disk: `originals/`, `references/`, `previews/`, `exports/`, `session/`
 - Project settings: sample rate, bit depth, loudness target (LUFS), true peak ceiling, export format, AI assistant (none, Codex CLI, or Ollama)
 - Audio sessions per project, such as a main mix and a radio edit
+- Audio import of WAV, FLAC, MP3, and AIFF files and stems, with validation, start offsets for alignment, and waveform overviews
+- Analysis: integrated loudness (LUFS), loudness range, RMS, sample and true peak, crest factor, spectrum, clipping, stereo correlation, silence, and frequency masking between tracks
+- Per-track and master effect chains: gain, pan, high-pass and low-pass filters, parametric EQ, compressor, true-peak limiter, reverb, and saturation
+- Deterministic offline rendering in the background, with sample-rate conversion and alignment, to WAV, FLAC, or AIFF. Original files are never modified
 - SQLite storage that persists across restarts, with no database server
 - No accounts, no cloud services, nothing to sign up for
 - React studio UI with Projects, Studio, and Settings pages, plus light and dark mode
@@ -35,7 +39,7 @@ Your data is stored in `backend/data/` on your machine.
 
 ### Without Docker
 
-You need Python 3.12+ and Node 22+.
+You need Python 3.12+ and Node 22+. FFmpeg is optional: the audio engine uses it as a fallback decoder (`brew install ffmpeg` or `apt install ffmpeg`).
 
 ```bash
 # Backend
@@ -77,6 +81,8 @@ Deleting a project moves its folder to `trash/` instead of erasing your audio. E
 | `DATABASE_URL` | `sqlite:///<DATA_DIR>/mixsmith.db` | Override the database location |
 | `CORS_ORIGINS` | `http://localhost:5173` | Browser origins allowed to call the API |
 | `ENVIRONMENT` | `development` | `production` requires a real `SECRET_KEY` |
+| `AUDIO_WORKERS` | `2` | Renders that run at the same time |
+| `MAX_UPLOAD_MB` | `2048` | Largest audio file accepted on import |
 | `SECRET_KEY` | dev value | Signs tokens for the optional account endpoints the studio does not use |
 
 ## Common commands
@@ -96,7 +102,7 @@ make seed      # create a demo project
 
 ## Tech stack
 
-FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, SQLite · React 19, TypeScript, Vite, TanStack Query, React Router · Pytest, Ruff, mypy, ESLint, Prettier · GitHub Actions CI.
+FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, SQLite · Pedalboard, NumPy, SciPy, librosa, pyloudnorm, soundfile, FFmpeg · React 19, TypeScript, Vite, TanStack Query, React Router · Pytest, Ruff, mypy, ESLint, Prettier · GitHub Actions CI.
 
 Mixsmith started from a FastAPI and React starter kit. Its optional account and example `items` endpoints are still in the backend but unused by the studio.
 

@@ -14,6 +14,13 @@ TAGS = [
         "name": "projects",
         "description": "Mixing projects, their settings, sessions, and workspaces.",
     },
+    {
+        "name": "tracks",
+        "description": "Imported audio and stems: alignment, mixer settings, effect chains, "
+        "the master bus, waveforms, and analysis.",
+    },
+    {"name": "renders", "description": "Offline mixdowns to previews/ and exports/."},
+    {"name": "audio", "description": "What the audio engine supports."},
     {"name": "system", "description": "Version and local data locations."},
     {"name": "auth", "description": "Optional accounts (not used by the studio)."},
     {"name": "users", "description": "The current user."},
