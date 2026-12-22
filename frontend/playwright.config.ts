@@ -5,11 +5,12 @@ import { join, resolve } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Browser tests against the real backend, with a new empty data folder for each run. No AI
- * provider is needed and nothing touches your own projects.
+ * Browser tests against the real backend, with a new empty data folder for each run. The
+ * assistant talks to a scripted server (fakeOllama.mjs), so no AI provider is needed and nothing touches your own projects.
  */
 const API_PORT = 8011;
 const WEB_PORT = 5183;
+const MODEL_PORT = 8012;
 
 // The workers read the same config, so the folder is chosen once and passed on.
 process.env.E2E_DATA_DIR ??= mkdtempSync(join(tmpdir(), "mixsmith-e2e-"));
@@ -42,14 +43,19 @@ export default defineConfig({
   ],
   webServer: [
     {
+      command: `node e2e/fakeOllama.mjs ${MODEL_PORT}`,
+      url: `http://127.0.0.1:${MODEL_PORT}/api/version`,
+      timeout: 10_000,
+    },
+    {
       command: `"${python}" -m alembic upgrade head && "${python}" -m uvicorn app.main:app --port ${API_PORT}`,
       cwd: "../backend",
       url: `http://127.0.0.1:${API_PORT}/health`,
       env: {
         DATA_DIR: process.env.E2E_DATA_DIR,
         CODEX_CLI_ENABLED: "false",
-        // Nothing listens here: the tests never reach a model on this machine.
-        OLLAMA_BASE_URL: "http://127.0.0.1:9",
+        // The tests never reach a model on this machine.
+        OLLAMA_BASE_URL: `http://127.0.0.1:${MODEL_PORT}`,
       },
       timeout: 60_000,
     },

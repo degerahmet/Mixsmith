@@ -17,7 +17,7 @@
   need FFmpeg are skipped without it.
 - **Browser tests are real.** They run Chromium against the real backend with an empty data
   folder, and record what the page sends to the speakers to find gaps, clicks, and level
-  differences.
+  differences. The assistant in them is a scripted Ollama server (`e2e/fakeOllama.mjs`).
 - **AI models are simulated.** Provider tests use a scripted Ollama server and a stand-in for
   the Codex CLI. They cover malformed tool calls, timeouts, small contexts, and missing
   models. They do not show how well a real model works.
