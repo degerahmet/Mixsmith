@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from sqlalchemy import select
@@ -33,6 +34,9 @@ DISK_MARGIN_BYTES = 200 * (1 << 20)
 _running: set[str] = set()
 _cancel_requested: set[str] = set()
 _processes: dict[str, "subprocess.Popen[str]"] = {}
+# Jobs adding their tracks to the project. That is one short step, and too late to stop.
+_saving: set[str] = set()
+_stop_lock = threading.Lock()
 
 
 class SeparationCancelledError(Exception):
@@ -103,22 +107,32 @@ def refresh_status(db: Session, job: Separation) -> Separation:
 
 
 def cancel(db: Session, job: Separation) -> bool:
-    """Stop a separation of this process. True if it was still queued or running."""
+    """Stop a separation of this process. False if it has finished or is saving."""
     if job.status not in ACTIVE or not jobs.is_active(job.id):
         return False
     if jobs.cancel(job.id):
         job.status, job.finished_at = "cancelled", utcnow()
         db.commit()
-    else:
-        _stop(job.id)
-    return True
+        return True
+    return _stop(job.id)
 
 
-def _stop(job_id: str) -> None:
-    _cancel_requested.add(job_id)
+def _stop(job_id: str) -> bool:
+    with _stop_lock:
+        if job_id in _saving:
+            return False
+        _cancel_requested.add(job_id)
     process = _processes.get(job_id)
     if process is not None:
         process.kill()
+    return True
+
+
+def _begin_saving(job_id: str) -> None:
+    """Either an accepted stop wins here, or later stops are refused. Never both."""
+    with _stop_lock:
+        _check_cancelled(job_id)
+        _saving.add(job_id)
 
 
 def shutdown() -> None:
@@ -156,6 +170,7 @@ def run(job_id: str) -> None:
         finally:
             _running.discard(job_id)
             _cancel_requested.discard(job_id)
+            _saving.discard(job_id)
             _processes.pop(job_id, None)
         try:
             job.status, job.error, job.finished_at = status, error, utcnow()
@@ -213,6 +228,7 @@ def _separate(db: Session, job: Separation) -> None:
                         solo=track.solo,
                     )
                 )
+            _begin_saving(job.id)
             with history.source(summary=f"Separated the vocals of {track.name}"):
                 # Part of the same transaction as the import.
                 track.mute = True

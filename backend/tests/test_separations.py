@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +17,11 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from app.audio import separation
+from app.audio import io, separation
 from app.audio.types import AudioBuffer
 from app.core.config import settings
 from app.services import jobs, separations
+from app.services import tracks as track_service
 from tests.audio_signals import sine, write_file
 
 # Takes 40 % of the signal as "vocals".
@@ -193,6 +195,63 @@ def test_cancel_kills_the_worker_and_changes_nothing(
     (track,) = tracks(client, project)
     assert track["mute"] is False
     assert client.post(url).status_code == 409
+
+
+def test_stop_while_writing_the_stems_changes_nothing(
+    client: TestClient, project: dict[str, Any], install: Install, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install(FAKE_WORKER)
+    write = io.write
+
+    def stop_then_write(path: Path, *args: Any, **kwargs: Any) -> None:
+        if path.name.endswith("-instrumental.wav"):
+            (job_id,) = separations._running
+            url = f"/api/projects/{project['id']}/separations/{job_id}/cancel"
+            assert client.post(url).status_code == 200
+        write(path, *args, **kwargs)
+
+    monkeypatch.setattr(io, "write", stop_then_write)
+    assert finish(client, project)["status"] == "cancelled"
+    (track,) = tracks(client, project)
+    assert track["mute"] is False
+
+
+def test_stop_is_refused_once_the_tracks_are_being_added(
+    client: TestClient, project: dict[str, Any], install: Install, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install(FAKE_WORKER)
+    import_tracks = track_service.import_tracks
+    answers = []
+
+    def stop_then_import(*args: Any, **kwargs: Any) -> Any:
+        (job_id,) = separations._running
+        url = f"/api/projects/{project['id']}/separations/{job_id}/cancel"
+        answers.append(client.post(url).status_code)
+        return import_tracks(*args, **kwargs)
+
+    monkeypatch.setattr(track_service, "import_tracks", stop_then_import)
+    assert finish(client, project)["status"] == "done"
+    assert answers == [409]
+    assert len(tracks(client, project)) == 3
+
+
+def test_live_playback_keeps_stems_that_peak_above_full_scale(
+    client: TestClient, project: dict[str, Any], install: Install
+) -> None:
+    install(FAKE_WORKER.replace("audio * 0.4", "audio * 1.5"))
+    finish(client, project)
+    vocals = tracks(client, project)[1]
+    url = f"/api/projects/{project['id']}/tracks/{vocals['id']}"
+    for _ in range(2):  # Made, then served from the cache.
+        response = client.get(f"{url}/playback")
+        assert response.headers["content-type"] == "audio/wav"
+        played = sf.read(BytesIO(response.content), dtype="float32")[0]
+        np.testing.assert_array_equal(played, sf.read(vocals["file_path"], dtype="float32")[0])
+        assert np.abs(played).max() > 1.4
+    folder = Path(project["workspace_path"]) / "previews/playback"
+    assert len(list(folder.iterdir())) == 1
+    assert client.delete(url).status_code == 204
+    assert list(folder.iterdir()) == []
 
 
 def test_a_track_is_separated_once_at_a_time_and_queued_jobs_can_be_cancelled(

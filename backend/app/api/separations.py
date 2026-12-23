@@ -107,11 +107,13 @@ def read_separation(project_id: str, separation_id: str, db: SessionDep) -> Sepa
     "/projects/{project_id}/separations/{separation_id}/cancel",
     response_model=SeparationRead,
     summary="Stop a separation",
-    responses={**NOT_FOUND, 409: {"description": "It has already finished"}},
+    responses={**NOT_FOUND, 409: {"description": "It has finished or is saving its tracks"}},
 )
 def cancel_separation(project_id: str, separation_id: str, db: SessionDep) -> SeparationRead:
     job = get_separation(db, get_project(db, project_id), separation_id)
     if not separations.cancel(db, job):
-        raise HTTPException(status.HTTP_409_CONFLICT, "The separation has already finished")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "The separation has finished, or is adding its tracks"
+        )
     db.refresh(job)
     return SeparationRead.model_validate(job)

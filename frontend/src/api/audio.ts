@@ -86,7 +86,7 @@ export function getTrackAnalysis(
   );
 }
 
-/** URL of the FLAC copy the studio decodes for live playback. */
+/** URL of the copy (FLAC, or float WAV above full scale) the studio decodes for live playback. */
 export function playbackUrl(projectId: string, trackId: number): string {
   return `${BASE_URL}${projectPath(projectId)}/tracks/${trackId}/playback`;
 }
