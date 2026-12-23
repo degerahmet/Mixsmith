@@ -703,6 +703,8 @@ def add_effect(
     if not 0 <= index <= end:
         raise MasteringError(f"Position must be between 0 and {end}; the final limiter stays last")
     chain = [*config.chain]
+    if effect.type == "sidechain":
+        raise MasteringError("A sidechain works on tracks of a mix, not on a master")
     chain.insert(index, ChainStage(stage=stage, effect=effect, reason="Added by hand."))
     data = {**config.model_dump(mode="json"), "chain": [s.model_dump(mode="json") for s in chain]}
     return set_config(db, item, _config_from(data), expected_revision)

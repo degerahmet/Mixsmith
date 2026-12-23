@@ -566,6 +566,9 @@ function SessionStudio({
             title={selected.name}
             effects={selected.effects}
             style={selectedColor ? trackStyle(selectedColor) : undefined}
+            sources={tracks
+              .filter((track) => track.id !== selected.id)
+              .map((track) => ({ value: track.stored_filename, label: track.name }))}
             onChange={(effects) => updateTrack.commit(selected.id, { effects })}
           />
         ) : fxTarget === "master" && master ? (

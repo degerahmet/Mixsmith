@@ -10,7 +10,7 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.audio.effects import MAX_CHAIN_LENGTH, Effect, dump_chain, parse_chain
+from app.audio.effects import MAX_CHAIN_LENGTH, Effect, SidechainEffect, dump_chain, parse_chain
 from app.db.types import utcnow
 from app.models import AudioSession, Project, Track
 from app.services import sessions, workspace
@@ -56,6 +56,17 @@ def _check_index(chain: list[Effect], index: int) -> None:
         )
 
 
+def _check_sidechain(target: ChainTarget, effect: SidechainEffect) -> None:
+    if not isinstance(target, Track):
+        raise ChainEditError("A sidechain works on tracks, not on the master bus")
+    if effect.source is None:
+        return
+    if effect.source == target.stored_filename:
+        raise ChainEditError("A track cannot be its own sidechain source")
+    if all(effect.source != track.stored_filename for track in target.session.tracks):
+        raise ChainEditError("The sidechain source is not a track of this session")
+
+
 def add_effect(
     db: Session,
     project: Project,
@@ -66,6 +77,8 @@ def add_effect(
     expected_revision: int | None = None,
 ) -> tuple[int, int]:
     """Insert an effect (at the end by default). Returns (its index, new revision)."""
+    if isinstance(effect, SidechainEffect):
+        _check_sidechain(target, effect)
     chain = get_chain(target)
     if len(chain) >= MAX_CHAIN_LENGTH:
         raise ChainEditError(f"A chain holds at most {MAX_CHAIN_LENGTH} effects")
@@ -101,6 +114,8 @@ def update_effect(
         updated = parse_chain([merged])[0]
     except ValidationError as exc:
         raise ChainEditError(_first_error(exc)) from exc
+    if isinstance(updated, SidechainEffect):
+        _check_sidechain(target, updated)
     chain[index] = updated
     return updated, _save(db, project, target, chain, expected_revision)
 

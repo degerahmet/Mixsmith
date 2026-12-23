@@ -2,7 +2,7 @@ import type { MasteringConfig, MasteringEdit, StageName } from "../../api/master
 import type { Effect } from "../../api/types";
 import { EmptyState } from "../Status";
 import { EffectCard } from "../studio/EffectChain";
-import { DEFAULTS, EFFECT_ORDER, type EffectType, META } from "../studio/effects/specs";
+import { DEFAULTS, EFFECT_ORDER, type EffectType, META, TRACK_ONLY } from "../studio/effects/specs";
 import { Button } from "../ui/Button";
 import { Menu, MenuItem, MenuLabel } from "../ui/Menu";
 import { changedFields } from "./compare";
@@ -31,6 +31,8 @@ const STAGE_OF: Record<EffectType, StageName> = {
   pan: "stereo",
   deesser: "dynamics",
   gate: "dynamics",
+  multiband: "dynamics",
+  sidechain: "dynamics",
   delay: "tonal_enhancement",
   chorus: "tonal_enhancement",
 };
@@ -71,7 +73,9 @@ export function ChainPanel({
           }
         >
           <MenuLabel>Add before the final limiter</MenuLabel>
-          {EFFECT_ORDER.filter((type) => type !== "limiter" || !hasLimiter).map((type) => (
+          {EFFECT_ORDER.filter(
+            (type) => !TRACK_ONLY.includes(type) && (type !== "limiter" || !hasLimiter),
+          ).map((type) => (
             <MenuItem
               key={type}
               icon={META[type].icon}

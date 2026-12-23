@@ -84,6 +84,8 @@ EFFECT_TOOL = {
     "gate": "apply_gate",
     "delay": "apply_delay",
     "chorus": "apply_chorus",
+    "multiband": "apply_multiband",
+    "sidechain": "apply_sidechain",
 }
 
 

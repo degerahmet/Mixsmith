@@ -174,6 +174,32 @@ export type Effect = EffectBase &
         mix: number;
         width: number;
       }
+    | {
+        type: "multiband";
+        low_crossover_hz: number;
+        high_crossover_hz: number;
+        low_threshold_db: number;
+        low_ratio: number;
+        low_gain_db: number;
+        mid_threshold_db: number;
+        mid_ratio: number;
+        mid_gain_db: number;
+        high_threshold_db: number;
+        high_ratio: number;
+        high_gain_db: number;
+        attack_ms: number;
+        release_ms: number;
+      }
+    | {
+        type: "sidechain";
+        /** stored_filename of the track that triggers it. */
+        source: string | null;
+        threshold_db: number;
+        ratio: number;
+        max_reduction_db: number;
+        attack_ms: number;
+        release_ms: number;
+      }
   );
 
 /** What to send for a new effect: the type plus any settings to override. */

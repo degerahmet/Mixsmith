@@ -23,6 +23,7 @@ from app.audio.effects import (
     HighPassEffect,
     LimiterEffect,
     LowPassEffect,
+    MultibandEffect,
     ParametricEQEffect,
     ReverbEffect,
     SaturationEffect,
@@ -81,7 +82,7 @@ EffectIndex = Annotated[
 ]
 EffectType = Literal[
     "gain", "pan", "highpass", "lowpass", "eq", "compressor", "limiter", "reverb", "saturation",
-    "stereo_width", "deesser", "gate", "delay", "chorus",
+    "stereo_width", "deesser", "gate", "delay", "chorus", "multiband", "sidechain",
 ]  # fmt: skip
 
 
@@ -209,6 +210,23 @@ ApplyDeEsserInput = _effect_input("ApplyDeEsserInput", DeEsserEffect, "Add a de-
 ApplyGateInput = _effect_input("ApplyGateInput", GateEffect, "Add a gate")
 ApplyDelayInput = _effect_input("ApplyDelayInput", DelayEffect, "Add a delay")
 ApplyChorusInput = _effect_input("ApplyChorusInput", ChorusEffect, "Add a chorus")
+ApplyMultibandInput = _effect_input("ApplyMultibandInput", MultibandEffect, "Add a multiband")
+
+
+class ApplySidechainInput(TrackChangeBase):
+    """Duck a track while another one plays."""
+
+    track_id: int = Field(ge=1, description="The track to turn down, such as the bass")
+    source_track_id: int = Field(ge=1, description="The track that triggers it, such as the kick")
+    threshold_db: float = Field(
+        default=-30.0, ge=-60.0, le=0.0, description="Peak level of the source to react to, dBFS"
+    )
+    ratio: float = Field(default=4.0, ge=1.0, le=20.0, description="Strength above the threshold")
+    max_reduction_db: float = Field(
+        default=6.0, ge=0.0, le=48.0, description="Never turn down by more than this, dB"
+    )
+    attack_ms: float = Field(default=5.0, ge=0.1, le=200.0, description="Attack time in ms")
+    release_ms: float = Field(default=120.0, ge=5.0, le=2_000.0, description="Release time in ms")
 
 
 class UpdateEffectInput(EffectTarget):

@@ -153,7 +153,15 @@ test("every effect in the menu is saved with the engine's own defaults", async (
   page,
   request,
 }) => {
-  const project = await createProject(request, "Effects test", [{ name: "vocal", hz: 440 }], 2);
+  const project = await createProject(
+    request,
+    "Effects test",
+    [
+      { name: "vocal", hz: 440 },
+      { name: "kick", hz: 60 },
+    ],
+    2,
+  );
   const track = `/api/projects/${project.id}/tracks/${project.tracks[0]!.id}`;
   const { effects: types } = (await (await request.get("/api/audio/capabilities")).json()) as {
     effects: string[];
@@ -176,6 +184,10 @@ test("every effect in the menu is saved with the engine's own defaults", async (
     await items.nth(i).click();
     expect((await saved).ok()).toBeTruthy();
   }
+  // A sidechain is pointed at another track by name.
+  const source = page.getByLabel("Listen to");
+  await expect(source.getByRole("option")).toHaveText(["Choose a track", "kick"]);
+
   const { effects } = (await (await request.get(track)).json()) as { effects: { type: string }[] };
   const byType = (list: { type: string }[]) =>
     [...list].sort((a, b) => a.type.localeCompare(b.type));
