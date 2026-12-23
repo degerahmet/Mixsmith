@@ -67,17 +67,17 @@ test("switching A and B is gapless, in sync, and plays the chosen version", asyn
   const edge = Math.round(rate * 0.3);
   const first = samples.slice(0, edge);
   const last = samples.slice(-edge);
-  const levels = blockLevels(samples, 512);
-  const quietest = levels.indexOf(Math.min(...levels));
   expect(toneLevel(first, rate, BASS)).toBeGreaterThan(0.05);
   expect(toneLevel(last, rate, BASS)).toBeGreaterThan(0.05);
   // Somewhere in the middle the bass is gone, but the vocal never stops.
-  const middle = samples.slice(quietest * 512, quietest * 512 + 4096);
-  expect(toneLevel(middle, rate, BASS)).toBeLessThan(0.02);
   const vocal = toneLevel(first, rate, VOCAL);
+  let leastBass = Infinity;
   for (let i = 0; i + 4096 <= samples.length; i += 2048) {
-    expect(toneLevel(samples.slice(i, i + 4096), rate, VOCAL)).toBeGreaterThan(vocal * 0.85);
+    const block = samples.slice(i, i + 4096);
+    expect(toneLevel(block, rate, VOCAL)).toBeGreaterThan(vocal * 0.85);
+    leastBass = Math.min(leastBass, toneLevel(block, rate, BASS));
   }
+  expect(leastBass).toBeLessThan(0.02);
   expect(largestStep(samples)).toBeLessThan(slope(VOCAL, vocal, rate) * 1.6);
 });
 
