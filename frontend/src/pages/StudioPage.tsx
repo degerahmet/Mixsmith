@@ -274,13 +274,21 @@ function SessionStudio({
   );
   const activeMixRender = renders.find((render) => isActive(render) && isFullMix(render));
 
-  // Tell the user when an export they started finishes (a real status change only).
-  const lastExport = useRef<{ id: string; status: string } | null>(null);
+  // Tell the user once when an export finishes: one this page started, or one it saw running.
+  // A short export can be done before the first refresh, so waiting for a change is not enough.
+  const startedExportId = exportMix.data?.id;
+  const runningExportId = useRef<string | null>(null);
+  const announcedExportId = useRef<string | null>(null);
   useEffect(() => {
-    const previous = lastExport.current;
-    lastExport.current = exportRender ? { id: exportRender.id, status: exportRender.status } : null;
-    if (!exportRender || !previous || previous.id !== exportRender.id) return;
-    if (previous.status === exportRender.status) return;
+    if (!exportRender) return;
+    if (isActive(exportRender)) {
+      runningExportId.current = exportRender.id;
+      return;
+    }
+    const { id } = exportRender;
+    if (id !== startedExportId && id !== runningExportId.current) return;
+    if (id === announcedExportId.current) return;
+    announcedExportId.current = id;
     if (exportRender.status === "done") {
       toast({
         title: "Export ready",
@@ -294,7 +302,7 @@ function SessionStudio({
         tone: "error",
       });
     }
-  }, [exportRender, toast]);
+  }, [exportRender, startedExportId, toast]);
 
   const suggestionList = buildSuggestions({
     tracks,

@@ -149,6 +149,29 @@ test("an export is a readable file with the mix that was set, and originals do n
   after.forEach((data, index) => expect(data.equals(before[index]!)).toBe(true));
 });
 
+test("an export that finishes before the page first sees it is still announced", async ({
+  page,
+  request,
+}) => {
+  const project = await createProject(request, "Fast export", undefined, 1);
+  const renders = `/api/projects/${project.id}/sessions/${project.sessionId}/renders`;
+  // Hold back the answer that starts the export until the export is done.
+  await page.route(`**${renders}`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    await expect
+      .poll(async () => {
+        const [render] = (await (await request.get(renders)).json()) as { status: string }[];
+        return render?.status;
+      })
+      .toBe("done");
+    await route.fulfill({ response });
+  });
+  await page.goto(`/studio/${project.id}`);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByText("Export ready")).toHaveCount(1);
+});
+
 test("every effect in the menu is saved with the engine's own defaults", async ({
   page,
   request,
