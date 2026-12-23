@@ -6,7 +6,8 @@ after listening. Do not tag before every box in the first two sections is checke
 ## 1. Decisions
 
 - [x] Project license: PolyForm Noncommercial 1.0.0 stays, no commercial use (owner, 2026-12-23)
-- [ ] License conflict with Pedalboard resolved ([dependency-licenses.md](dependency-licenses.md))
+- [x] Pedalboard conflict: share source only for now (owner, 2026-12-23). Replace Pedalboard
+      before sharing images or installers ([dependency-licenses.md](dependency-licenses.md))
 - [ ] "Source-available" used everywhere, including the GitHub repository description
 - [ ] Private vulnerability reporting is switched on, as CONTRIBUTING.md promises
 
@@ -44,5 +45,5 @@ of this table that covered was not recorded, so none is marked as done.
 
 ## 5. Publish
 
-- [ ] Tag the commit, create the GitHub release, and attach only source unless the license
-      conflict with Pedalboard is settled
+- [ ] Tag the commit, create the GitHub release, and attach only source: no Docker images,
+      installers, or desktop builds

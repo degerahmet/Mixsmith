@@ -4,11 +4,11 @@ Reviewed on 2026-12-22 from what the installed packages declare (`make licenses`
 engineering inventory, not legal advice.
 
 **Decided by the copyright holder on 2026-12-23: Mixsmith stays under PolyForm Noncommercial
-1.0.0. Commercial use is not allowed.** That settles the project's own license. It does not
-settle the conflict with Pedalboard below: until that is resolved, do not distribute Docker
-images, installers, or desktop builds.
+1.0.0, commercial use is not allowed, and for now only source code is shared.** Do not
+distribute Docker images, installers, or desktop builds: they would contain Pedalboard, and
+the conflict below is avoided for them, not solved.
 
-## Still open
+## Known conflict
 
 ### Pedalboard is GPLv3, and Mixsmith is PolyForm Noncommercial
 
@@ -24,8 +24,8 @@ image, an installer, or a desktop app. The second is the clear problem.
 | Option | Effect |
 | --- | --- |
 | License Mixsmith under GPLv3 (or AGPLv3) | Ruled out: it would allow commercial use. |
-| Replace Pedalboard (recommended) | Keeps the current license and removes the conflict. EQ and filters are easy in SciPy; compressor, reverb, and time stretching for imported clips need new code, and results would change slightly. |
-| Publish source only, no images or installers | Lowers the risk but does not clearly remove it. |
+| Replace Pedalboard | Needed before any image or installer is shared. Keeps the current license and removes the conflict. EQ and filters are easy in SciPy; compressor, reverb, and time stretching for imported clips need new code, and results would change slightly. |
+| Publish source only, no images or installers (chosen for now) | Lowers the risk but does not clearly remove it. |
 | Ask a lawyer about the current setup | Needed anyway if the current license should stay. |
 
 ## What to call it
