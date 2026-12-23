@@ -133,4 +133,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for architectu
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE): free for noncommercial use. This is not an open source license by the OSI definition. Parts derived from fastapi-react-starter are MIT licensed; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Dependencies have their own licenses, and [two questions about them](docs/dependency-licenses.md) are open.
+[PolyForm Noncommercial 1.0.0](LICENSE): free for noncommercial use. Commercial use is not allowed, so Mixsmith is source-available, not open source by the OSI definition. Parts derived from fastapi-react-starter are MIT licensed; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Dependencies have their own licenses, and [one conflict among them](docs/dependency-licenses.md) is open.

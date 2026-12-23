@@ -5,11 +5,15 @@ after listening. Do not tag before every box in the first two sections is checke
 
 ## 1. Decisions
 
+- [x] Project license: PolyForm Noncommercial 1.0.0 stays, no commercial use (owner, 2026-12-23)
 - [ ] License conflict with Pedalboard resolved ([dependency-licenses.md](dependency-licenses.md))
-- [ ] "Open source" or "source-available" used consistently, matching the license
+- [ ] "Source-available" used everywhere, including the GitHub repository description
 - [ ] Private vulnerability reporting is switched on, as CONTRIBUTING.md promises
 
 ## 2. Checks on real hardware
+
+The owner tried Mixsmith on their Mac on 2026-12-23 and reported that it works well. Which rows
+of this table that covered was not recorded, so none is marked as done.
 
 | Check | How | Expected |
 | --- | --- | --- |
@@ -41,4 +45,4 @@ after listening. Do not tag before every box in the first two sections is checke
 ## 5. Publish
 
 - [ ] Tag the commit, create the GitHub release, and attach only source unless the license
-      questions are settled
+      conflict with Pedalboard is settled

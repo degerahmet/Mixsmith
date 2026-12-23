@@ -1,15 +1,19 @@
 # Dependency licenses
 
 Reviewed on 2026-12-22 from what the installed packages declare (`make licenses`). This is an
-engineering inventory, not legal advice. **Two questions below need a decision by the
-copyright holder before anything is distributed.**
+engineering inventory, not legal advice.
 
-## Needs a decision
+**Decided by the copyright holder on 2026-12-23: Mixsmith stays under PolyForm Noncommercial
+1.0.0. Commercial use is not allowed.** That settles the project's own license. It does not
+settle the conflict with Pedalboard below: until that is resolved, do not distribute Docker
+images, installers, or desktop builds.
 
-### 1. Pedalboard is GPLv3, and Mixsmith is PolyForm Noncommercial
+## Still open
+
+### Pedalboard is GPLv3, and Mixsmith is PolyForm Noncommercial
 
 The audio engine imports [Pedalboard](https://github.com/spotify/pedalboard) for EQ, reverb,
-compression, distortion, and fallback decoding. Pedalboard is licensed under GPLv3, and so are
+compression, distortion, fallback decoding, and time stretching. Pedalboard is licensed under GPLv3, and so are
 parts bundled in it (JUCE, the VST3 SDK, Rubber Band, FFTW, LAME).
 
 GPLv3 does not allow extra restrictions on a combined work that is distributed. "Noncommercial
@@ -19,16 +23,15 @@ image, an installer, or a desktop app. The second is the clear problem.
 
 | Option | Effect |
 | --- | --- |
-| License Mixsmith under GPLv3 (or AGPLv3) | Removes the conflict and makes it open source by the OSI definition. Commercial use becomes allowed under those terms. |
-| Replace Pedalboard | Keeps the current license. EQ and filters are easy in SciPy; compressor, reverb, saturation, and MP3 decoding need new code, and results would change slightly. |
+| License Mixsmith under GPLv3 (or AGPLv3) | Ruled out: it would allow commercial use. |
+| Replace Pedalboard (recommended) | Keeps the current license and removes the conflict. EQ and filters are easy in SciPy; compressor, reverb, and time stretching for imported clips need new code, and results would change slightly. |
 | Publish source only, no images or installers | Lowers the risk but does not clearly remove it. |
 | Ask a lawyer about the current setup | Needed anyway if the current license should stay. |
 
-### 2. "Open source" and PolyForm Noncommercial
+## What to call it
 
-Project texts call Mixsmith open source. PolyForm Noncommercial 1.0.0 restricts commercial
-use, so it does not meet the Open Source Definition. Either change the license or say
-"source-available".
+PolyForm Noncommercial 1.0.0 restricts commercial use, so it does not meet the Open Source
+Definition. Project texts say "source-available", not "open source".
 
 ## Other copyleft and notice obligations
 

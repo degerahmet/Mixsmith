@@ -39,7 +39,7 @@ Width is never increased for a mix that is already very wide (correlation below 
 - **License:** GPLv3 according to its PyPI metadata, while Mixsmith's own code is under the
   PolyForm Noncommercial license. GPLv3 does not allow extra restrictions such as
   "noncommercial" on a combined work that is distributed. Pedalboard, which Mixsmith already
-  uses, is GPLv3 as well, so this question needs an answer before the open-source release;
+  uses, is GPLv3 as well, so this question needs an answer before the release;
   adding a second GPL dependency would only make it bigger.
 - **Fit:** it matches spectrum, level, and width as one step. Mixsmith needs separate stages
   that can be explained, limited, bypassed, and edited.

@@ -4,7 +4,7 @@ Guidance for AI coding agents (and humans) working on Mixsmith.
 
 ## What Mixsmith is
 
-A local-first, open-source AI mixing and mastering studio. Musicians import audio files and stems, Mixsmith mixes and masters them programmatically, and an optional assistant (OpenAI Codex CLI or a local Llama model through Ollama) suggests moves. Audio engineering capabilities are also exposed through MCP.
+A local-first, source-available AI mixing and mastering studio. Musicians import audio files and stems, Mixsmith mixes and masters them programmatically, and an optional assistant (OpenAI Codex CLI or a local Llama model through Ollama) suggests moves. Audio engineering capabilities are also exposed through MCP.
 
 **Hard rules:**
 

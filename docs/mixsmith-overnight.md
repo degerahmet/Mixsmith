@@ -23,7 +23,7 @@ prove it), **partial**, **blocked**, **pending**.
 | UI-R Dashboard, studio, Agent Only | verified | Browser tests; screenshots reviewed in dark and light |
 | Import 1 to 3 | verified with generated projects | `test_imports.py`, `e2e/imports.spec.ts`. Real projects from each DAW pending. |
 | 9 Tests and evaluation | verified | [testing.md](testing.md), `test_audio_evaluation.py` |
-| 10 Release preparation | partial | Setup, CI, docs, and license inventory done. License decision and hardware checks pending. |
+| 10 Release preparation | partial | Setup, CI, docs, and license inventory done. License stays noncommercial (owner, 2026-12-23); the Pedalboard conflict and the listed hardware checks are open. |
 
 ## Test results
 
@@ -59,7 +59,8 @@ model. Not run here: Docker images (no daemon; CI builds the production images),
 
 ## Outstanding
 
-- [ ] Owner: decide the license question in [dependency-licenses.md](dependency-licenses.md)
+- [x] Owner: license stays PolyForm Noncommercial, no commercial use (2026-12-23)
+- [ ] Owner: choose how to resolve the Pedalboard conflict in [dependency-licenses.md](dependency-licenses.md)
 - [ ] Owner: hardware, real provider, real project, and listening checks in
       [release-checklist.md](release-checklist.md), section 2
 - [ ] Owner: review and merge the pull request
