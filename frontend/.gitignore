@@ -1,0 +1,4 @@
+
+# Browser tests
+test-results/
+playwright-report/

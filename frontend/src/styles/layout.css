@@ -182,7 +182,7 @@
 
 .page {
   min-width: 0;
-  padding: var(--space-10) 0 var(--space-16);
+  padding-block: var(--space-10) var(--space-16);
 }
 
 .page:focus {
@@ -367,6 +367,7 @@ button.nav-link {
 
 .provider-status-list li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   white-space: nowrap;

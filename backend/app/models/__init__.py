@@ -8,10 +8,13 @@ from app.models.conversation import (
     AgentRun,
     AgentRunEvent,
 )
+from app.models.feedback import Feedback
 from app.models.item import Item
 from app.models.mastering import MasteringCandidate, MasteringExport, MasteringSession
+from app.models.preference import Preference
 from app.models.project import Project
 from app.models.render import Render
+from app.models.session_revision import SessionRevision
 from app.models.track import Track
 from app.models.user import User
 
@@ -24,12 +27,15 @@ __all__ = [
     "AgentRun",
     "AgentRunEvent",
     "AudioSession",
+    "Feedback",
     "Item",
     "MasteringCandidate",
     "MasteringExport",
     "MasteringSession",
+    "Preference",
     "Project",
     "Render",
+    "SessionRevision",
     "Track",
     "User",
 ]

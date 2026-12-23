@@ -20,6 +20,9 @@ class Track(Base):
     """
 
     __tablename__ = "tracks"
+    # Never hand a deleted track's id to a new track: snapshots, caches, and conversations
+    # refer to tracks by id.
+    __table_args__ = {"sqlite_autoincrement": True}  # noqa: RUF012
 
     id: Mapped[int] = mapped_column(primary_key=True)
     session_id: Mapped[int] = mapped_column(

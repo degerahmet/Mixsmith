@@ -214,6 +214,7 @@ function AssistantMessage({
   /** Set on the last reply when it did not finish. */
   onRetry?: () => void;
 }) {
+  const { projectId } = useAssistantContext();
   return (
     <li className="ai-msg" data-role="assistant">
       <span className="visually-hidden">Assistant:</span>
@@ -240,7 +241,12 @@ function AssistantMessage({
         </Button>
       )}
       {message.status === "completed" && message.content && (
-        <FeedbackControls conversationId={conversationId} messageId={message.id} />
+        <FeedbackControls
+          projectId={projectId}
+          target="message"
+          targetId={message.id}
+          conversationId={conversationId}
+        />
       )}
     </li>
   );

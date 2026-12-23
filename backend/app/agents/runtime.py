@@ -73,6 +73,7 @@ from app.models.conversation import new_id
 from app.schemas.assistant import PreviewCheck, RunPreview, TrackRef
 from app.schemas.audio import RenderCreate
 from app.services import conversations, renders
+from app.services import history as version_history
 from app.services import sessions as session_service
 from app.services import tracks as track_service
 from app.tools.registry import ToolRegistry
@@ -84,6 +85,7 @@ RETRY_WAIT_SECONDS = 0.5
 # Cloud prompts may be larger than local ones, but stay small: less leaves the machine.
 CODEX_WINDOW = 48_000
 SMALL_WINDOW = 4096
+EXPLANATION_CHARS = 300
 UNDO = re.compile(r"\b(?:undo|revert|roll ?back|restore)\b")
 UNDO_QUESTION = re.compile(r"\b(?:how|why|what|which|when|can i|could i|should i)\b")
 LOUDER = re.compile(r"\b(?:loud\w*|quiet\w*|volume|level|gain|lufs|turn (?:up|down))\b")
@@ -345,13 +347,21 @@ class ConversationRuntime:
         if not conversations.only_change(run) or session.revision != run.output_revision:
             raise stale
         try:
-            revision = track_service.restore_mix_settings(
-                db,
-                project,
-                session,
-                run.snapshot["settings"],
-                expected_revision=session.revision,
+            before = version_history.at_revision(
+                db, session.id, int(run.snapshot["settings"].get("revision") or 0)
             )
+            with version_history.source(
+                kind="restore",
+                parent_id=before.id if before else None,
+                summary="Rejected the assistant's changes",
+            ):
+                revision = track_service.restore_mix_settings(
+                    db,
+                    project,
+                    session,
+                    run.snapshot["settings"],
+                    expected_revision=session.revision,
+                )
         except session_service.RevisionConflictError:
             raise stale from None
         run.decision = "rejected"
@@ -640,6 +650,8 @@ class _Run:
             resources=self.rt.resources,
             cancel=self.cancel,
             deadline=self.deadline,
+            run_id=self.run_id,
+            explanation=self.content[:EXPLANATION_CHARS],
         )
         if intent.may_change:
             self.take_snapshot()
@@ -706,6 +718,7 @@ class _Run:
                 for row in conversations.list_preferences(db, project)
                 if row.status == "confirmed"
             ]
+            preferences += facts.preferences
             history, actions, decisions = self.history(db)
             conversation = db.get_one(AgentConversation, self.conversation_id)
             old = Summary.model_validate(conversation.summary) if conversation.summary else None

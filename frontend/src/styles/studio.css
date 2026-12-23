@@ -625,6 +625,8 @@
 
 .lane {
   position: relative;
+  /* Keeps the waveform's own layers below the tools of the selected track. */
+  isolation: isolate;
   flex: 1;
   overflow: hidden;
   cursor: text;
@@ -1063,7 +1065,7 @@ span.strip-fx {
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(6.75rem, 1fr));
   gap: var(--space-2);
   margin: 0;
 }

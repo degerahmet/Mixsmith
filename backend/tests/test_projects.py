@@ -43,6 +43,7 @@ def test_create_project_returns_details_with_defaults(client: TestClient) -> Non
         "export_format": "wav",
         "ai_provider": "none",
         "ollama_model": None,
+        "genre": None,
     }
     assert project["session_count"] == 1
     assert [s["name"] for s in project["sessions"]] == ["Main mix"]

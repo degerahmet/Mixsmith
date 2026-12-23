@@ -241,7 +241,7 @@ export function ProjectsPage() {
     {
       key: "import",
       title: "Import an existing session",
-      text: "Bring a finished mix or a folder of stems into a new project.",
+      text: "Bring a finished mix, stems, or a DAW project into a new project.",
       icon: "upload",
       color: "peach",
       onClick: () => setImportOpen(true),
@@ -360,7 +360,7 @@ export function ProjectsPage() {
         ) : projects.data.items.length === 0 ? (
           <div className="library-empty">
             <EmptyState title="No projects yet" icon="music">
-              <p className="muted">Create one, or import a mix or stems to start a project.</p>
+              <p className="muted">Create one, or import a mix, stems, or a DAW project.</p>
               <div className="row">
                 <Button icon="upload" onClick={() => setImportOpen(true)}>
                   Import audio

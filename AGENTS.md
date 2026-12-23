@@ -4,7 +4,7 @@ Guidance for AI coding agents (and humans) working on Mixsmith.
 
 ## What Mixsmith is
 
-A local-first, open-source AI mixing and mastering studio. Musicians import audio files and stems, Mixsmith mixes and masters them programmatically, and an optional assistant (OpenAI Codex CLI or a local Llama model through Ollama) suggests moves. Audio engineering capabilities are also exposed through MCP.
+A local-first, source-available AI mixing and mastering studio. Musicians import audio files and stems, Mixsmith mixes and masters them programmatically, and an optional assistant (OpenAI Codex CLI or a local Llama model through Ollama) suggests moves. Audio engineering capabilities are also exposed through MCP.
 
 **Hard rules:**
 
@@ -25,6 +25,7 @@ backend/   FastAPI + SQLAlchemy 2 + Alembic + Pydantic v2, SQLite
   app/
     api/        HTTP routers, thin: validate input, call services, shape output
     audio/      The audio engine: pure DSP on files and NumPy arrays, no DB or HTTP
+    importers/  Readers for REAPER, DAWproject, and Ableton projects: bytes in, description out
     services/   Business logic shared by the API, CLI scripts, the MCP server, and assistants
     tools/      Typed tool registry (Pydantic in/out) over services: used by MCP and Ollama
     mcp/        FastMCP stdio server wrapping the registry (`mixsmith-mcp`, `python -m app.mcp`)
@@ -54,7 +55,9 @@ DATA_DIR/
       waveforms/<file>.json    cached waveform peaks per imported file
       mastering/<id>/          frozen mastering source, candidates, and their peaks
     exports/                   final mixes and masters
+    session/import/            source project document and report.json of an import
     session/project.json       readable mirror of the project row (SQLite is the source of truth)
+  imports/<id>/                staged files of an import that is not confirmed yet (24 h)
   trash/<project-id>-<time>/   workspaces of deleted projects (moved, not deleted)
 ```
 
@@ -69,6 +72,7 @@ DATA_DIR/
 - `Track`: an imported file or stem in a session: file facts (format, sample rate, channels, frames, bit depth, sha256), its name in `originals/`, mixer settings (`start_offset_seconds`, `gain_db`, `pan`, `mute`, `solo`), an ordered `effects` chain (JSON), and a cached `analysis` of the original.
 - `AudioSession` also holds the master bus: `master_gain_db` and `master_effects`.
 - `AudioSession.revision` is bumped by every change to the session, its tracks, or its master bus (`app.services.sessions.bump_revision`, a conditional `UPDATE`). Services that change a session take an optional `expected_revision`. MCP tools always pass one and get a conflict if the revision is stale. New write paths must bump the revision in the same transaction as the change.
+- `SessionRevision`: the complete mixer state after every change (`app.services.history`, stored by a `before_commit` hook when `bump_revision` ran). Wrap writes in `history.source(...)` to say who made them and why. A new session or track setting must be added to the stored state, or a restore loses it. `Feedback` and `Preference` (the sound profile, confirmed by the user) go through `app.services.feedback` and `app.services.preferences`. See [docs/version-history.md](docs/version-history.md).
 - `Render`: an offline mixdown (`preview` to `previews/`, `export` to `exports/`) with status (`queued`, `running`, `done`, `failed`), output options, a `mix` snapshot of every setting used, and an `analysis` of the written file.
 - `AgentExecution`: one agent request run by the orchestrator: mode, approval mode, state (`pending` … `completed`, `failed`, `cancelled`), classification, routing decisions, plans, validation reports, step results, evaluation, result or error, counters, base and output revisions, and a `snapshot` of the mixer settings for revert. `AgentExecutionEvent` holds its numbered events.
 - `AgentConversation`, `AgentMessage`, `AgentRun` (one per message: state, changes, snapshot, preview, decision), `AgentRunEvent` (numbered events), and `AgentPreference` (proposed until the user confirms it) belong to the assistant. Use them through `app.services.conversations`.
@@ -101,6 +105,12 @@ DATA_DIR/
 | `POST .../mastering/{mid}/candidates`, `/alternatives`, `GET .../reference-comparison`, `/source/file`, `/source/waveform` | Render masters (202), compare with the reference, play the source |
 | `/api/projects/{id}/mastering-candidates/{cid}`, `/file`, `/waveform`, `/report`, `/compare`, `/cancel`, `/finalize`, `/exports` | One master: audio, JSON report, comparison, accept, export (202) |
 | `/api/projects/{id}/mastering-exports/{eid}`, `/file`, `/cancel` | Export state, download, stop |
+| `POST /api/imports`, `.../{iid}/files`, `/relink`, `/commit`, `DELETE .../{iid}` | Inspect files or a DAW project, add missing audio, create the project, or cancel |
+| `GET .../sessions/{sid}/import-report` | What an import kept, changed, and lost |
+| `GET .../sessions/{sid}/revisions`, `/compare`, `/{rid}`, `POST .../{rid}/restore`, `/preview` | Versions: list, compare, name or decide (`PATCH`), restore, render |
+| `POST .../sessions/{sid}/previews/cleanup` | Delete unused previews (dry run by default) |
+| `GET /api/projects/{id}/feedback`, `PUT/DELETE .../{type}/{target}` | Like or dislike a reply, render, or version |
+| `GET/PUT/DELETE /api/preferences`, `/suggestions` | Personal Sound Profile |
 | `GET /api/audio/capabilities` | Supported formats and effects, FFmpeg availability |
 | `GET /api/assistant`, `GET .../providers/{p}/models`, `GET/PATCH /api/assistant/config` | Assistant providers (availability, local or cloud), models, and machine-wide settings (`DATA_DIR/assistant.json`) |
 | `GET /api/assistant/skills` | The assistant's skills |
@@ -148,6 +158,8 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 - Use the `SessionDep` dependency in routes and `SessionLocal()` in scripts.
 - Timestamps use `app.db.types.UTCDateTime` with `default=utcnow`, so SQLite returns timezone-aware UTC.
 - New settings go in `ProjectSettings` **with a default**, plus the matching optional field in `ProjectSettingsUpdate`. Stored JSON without the key keeps working. Mirror the change in `frontend/src/api/types.ts`.
+- Importers treat input as hostile: read archives and XML only through `importers/safe.py`, never open a path that a project file names, and report everything that is not carried over (`Finding`). See [docs/importing.md](docs/importing.md).
+- Dependencies are locked with hashes. After changing `pyproject.toml`, run `make lock` and check `make licenses`.
 - Model changes need a migration: `make revision m="..."` or `alembic revision --autogenerate -m "..."`. Review the generated file, then run `alembic upgrade head && alembic check`.
 - Unknown projects return 404 with `"Project not found"`.
 - Never shell out with user-controlled strings. Validate file names and keep all file access inside the project workspace.
@@ -171,6 +183,7 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 
 - Every endpoint gets tests in `backend/tests/`. `conftest.py` sets `DATA_DIR` and `DATABASE_URL` to a temporary folder **before** importing the app, empties tables, and deletes workspaces after each test.
 - Frontend tests (Vitest, Testing Library) sit next to the code. `src/test/fakeBackend.ts` answers the API in memory; models are always scripted.
+- Browser tests (`frontend/e2e`, Playwright) run the real backend and record the real audio output. Use them for playback, comparison, and layout. See [docs/testing.md](docs/testing.md).
 - Test the files on disk too (folders created, `project.json` written, trash), not just the JSON response.
 
 ## Development
@@ -183,34 +196,30 @@ docker compose up          # http://localhost:5173 (UI), http://localhost:8000/d
 make test | make lint | make format | make migrate | make seed
 ```
 
-Without Docker:
+Without Docker (installs from the lock files, migrates, and starts both servers):
 
 ```bash
-cd backend
-python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/alembic upgrade head
-.venv/bin/uvicorn app.main:app --reload            # http://localhost:8000
-
-cd frontend
-npm ci && npm run dev                               # http://localhost:5173, proxies /api to :8000
+python3 scripts/dev.py           # --demo, --setup, --check, --api-port, --web-port
 ```
 
 Before you finish a change, run what CI runs:
 
 ```bash
 cd backend && ruff check . && ruff format --check . && mypy app && alembic upgrade head && alembic check && pytest
-cd frontend && npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
+cd frontend && npm run lint && npm run format:check && npm run typecheck && npm test && npm run build && npm run e2e
 ```
 
 Point `DATA_DIR` at a temporary folder when you run migrations or try things by hand, so real projects are untouched.
 
 ## Roadmap (next foundations)
 
-1. Studio UI for tracks, effect chains, the master bus, waveforms, analysis, and renders (the engine and REST API are in place).
+1. ~~Studio UI for tracks, effect chains, the master bus, waveforms, analysis, and renders.~~ Done.
 2. Automatic stem role detection.
 3. ~~AI assistants: Codex CLI and Ollama adapters behind one interface, chosen by `settings.ai_provider`.~~ Done: `app/agents`, see [docs/assistants.md](docs/assistants.md).
 4. ~~MCP server exposing `app/services` operations as tools.~~ Done: `app/tools` + `app/mcp`, see [docs/mcp/README.md](docs/mcp/README.md).
 5. ~~Hybrid agent orchestration: routed Ollama and Codex planning, validated plans, deterministic execution, approval, revert.~~ Done: `app/agents/orchestrator.py`, see [docs/agents.md](docs/agents.md).
 6. ~~Conversational audio engineering agent: skills, context budgets, SSE runs, before/after review.~~ Done: `app/agents/runtime.py`, see [docs/agent-architecture.md](docs/agent-architecture.md). Still open: measuring real local models on a Mac mini M2 with 8 GB.
 7. ~~Intelligent mastering: profiles, adaptive chain, references, loudness control, evaluation, export.~~ Done: `app/audio/mastering.py` + `app/services/masters.py`, see [docs/mastering-engine.md](docs/mastering-engine.md). Still open: listening evaluation by people, and AAC export.
-8. Version history, A/B comparison across versions, and feedback.
+8. ~~Version history, A/B comparison across versions, feedback, and the sound profile.~~ Done: see [docs/version-history.md](docs/version-history.md).
+9. ~~Import of stems and of REAPER, DAWproject, and Ableton projects.~~ Done: `app/importers`, see [docs/importing.md](docs/importing.md). Still open: testing with many real projects.
+10. Release: license decisions and checks on real hardware, see [docs/release-checklist.md](docs/release-checklist.md).

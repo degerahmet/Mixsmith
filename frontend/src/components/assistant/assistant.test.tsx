@@ -145,15 +145,20 @@ describe("changes to review", () => {
 
     act(() => playback.engine.seek(15));
     await user.click(within(card).getByRole("button", { name: "After" }));
-    expect(playback.getState().version).toMatchObject({ renderId: "render-after" });
-    // 15 s into the song is 5 s into a preview that starts at 10 s.
-    expect(playback.engine.position).toBe(5);
+    // The version changes once its audio is ready, at the same moment of the song.
+    await waitFor(() =>
+      expect(playback.getState().version).toMatchObject({ renderId: "render-after", offset: 10 }),
+    );
+    expect(playback.engine.position).toBeCloseTo(15, 1);
     await waitFor(() => expect(playback.engine.getSnapshot().playing).toBe(true));
     await user.click(within(card).getByRole("button", { name: "Before" }));
-    expect(playback.getState().version).toMatchObject({ renderId: "render-before" });
-    expect(playback.engine.position).toBe(5);
+    await waitFor(() =>
+      expect(playback.getState().version).toMatchObject({ renderId: "render-before" }),
+    );
+    expect(playback.engine.position).toBeCloseTo(15, 1);
     await user.click(within(card).getByRole("button", { name: "Live mix" }));
-    expect(playback.engine.position).toBe(15);
+    await waitFor(() => expect(playback.getState().version).toEqual({ kind: "mix" }));
+    expect(playback.engine.position).toBeCloseTo(15, 1);
   });
 
   it("keeps or undoes the changes", async () => {
@@ -256,7 +261,8 @@ describe("continuity", () => {
     expect(screen.getByText("Thinking about it, nearly there")).toBeVisible();
     expect(panels()).toEqual(layout);
     expect(playback.engine.getSnapshot().playing).toBe(true);
-    expect(playback.engine.position).toBe(12);
+    // Sources are scheduled a few milliseconds ahead of the clock.
+    expect(playback.engine.position).toBeCloseTo(12, 1);
     expect(audio).toEqual(before);
     expect(backend.sent).toHaveLength(1);
     expect(backend.calls.some((c) => c.endsWith("/cancel"))).toBe(false);

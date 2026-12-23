@@ -34,6 +34,7 @@ import {
   WorkspaceGroup,
   WorkspaceSeparator,
 } from "../components/studio/workspace/WorkspaceGroup";
+import { HistoryPanel } from "../components/versions/HistoryPanel";
 import { Button, ButtonLink } from "../components/ui/Button";
 import { Icon } from "../components/ui/Icon";
 import { SegmentedControl, TabPanel, Tabs } from "../components/ui/Tabs";
@@ -231,7 +232,7 @@ function SessionStudio({
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [busySuggestion, setBusySuggestion] = useState<string | null>(null);
-  const [inspector, setInspector] = useState<"effects" | "analysis">("analysis");
+  const [inspector, setInspector] = useState<"effects" | "analysis" | "history">("analysis");
   const [fxTarget, setFxTarget] = useState<"track" | "master">("track");
   const [referencedIds, setReferencedIds] = useState<number[]>([]);
   const [processingIds, setProcessingIds] = useState<ReadonlySet<number>>(NO_IDS);
@@ -535,6 +536,7 @@ function SessionStudio({
       items={[
         { value: "effects", label: "Effects", icon: "sliders" },
         { value: "analysis", label: "Analysis", icon: "activity" },
+        { value: "history", label: "History", icon: "history" },
       ]}
     >
       <TabPanel value="effects" className="inspector-body">
@@ -588,6 +590,9 @@ function SessionStudio({
           analyzeError={analyzeMix.error}
           onAnalyzeMix={() => analyzeMix.mutate({ kind: "preview" })}
         />
+      </TabPanel>
+      <TabPanel value="history" className="inspector-body">
+        <HistoryPanel projectId={project.id} sessionId={sessionId} />
       </TabPanel>
     </Tabs>
   );

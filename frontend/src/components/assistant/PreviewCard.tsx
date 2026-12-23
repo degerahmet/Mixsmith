@@ -3,6 +3,7 @@ import { formatTime } from "../../audio/format";
 import { useEngineSnapshot, usePlaybackController, usePlaybackState } from "../../audio/playback";
 import { useDecideRun } from "../../hooks/useAssistant";
 import { errorMessage } from "../../api/client";
+import { useLoudnessMatch } from "../mastering/useLoudnessMatch";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { useAssistantContext } from "./context";
@@ -24,8 +25,9 @@ function shown(value: unknown, unit: string): string {
 type Side = "mix" | "before" | "after";
 
 /**
- * Before, after, or the live mix, on the shared playback engine. The renders start
- * `start_seconds` into the song, so the playhead is moved to the same musical moment.
+ * Before, after, or the live mix, on the shared playback engine. The renders sit at
+ * `start_seconds` on the timeline, so switching keeps the musical moment. While one of them
+ * plays, the louder one is turned down to match the other.
  */
 function CompareButtons({ preview, sessionId }: { preview: RunPreview; sessionId: number | null }) {
   const { projectId } = useAssistantContext();
@@ -43,16 +45,21 @@ function CompareButtons({ preview, sessionId }: { preview: RunPreview; sessionId
           ? "after"
           : null;
 
+  const { integrated_lufs: before } = preview.before;
+  const { integrated_lufs: after } = preview.after;
+  const difference = typeof before === "number" && typeof after === "number" ? after - before : 0;
+  const louder = difference > 0 ? renderIds.after : renderIds.before;
+  const comparing = current === "before" || current === "after";
+  useLoudnessMatch(controller, comparing ? louder : null, Math.abs(difference));
+
   function choose(side: Side) {
     if (side === current) {
       controller.toggle();
       return;
     }
     const { engine } = controller;
-    const songPosition = engine.position + (current === "mix" ? 0 : preview.start_seconds);
     if (side === "mix") {
       controller.setVersion({ kind: "mix" });
-      engine.seek(songPosition);
     } else {
       const renderId = renderIds[side];
       if (!renderId) return;
@@ -61,9 +68,11 @@ function CompareButtons({ preview, sessionId }: { preview: RunPreview; sessionId
         renderId,
         label: side === "before" ? "Before" : "After",
         duration: preview.duration_seconds,
+        offset: preview.start_seconds,
       });
-      const position = songPosition - preview.start_seconds;
-      engine.seek(position >= 0 && position < preview.duration_seconds ? position : 0);
+      const end = preview.start_seconds + preview.duration_seconds;
+      const { position } = engine;
+      if (position < preview.start_seconds || position >= end) engine.seek(preview.start_seconds);
     }
     if (!engine.getSnapshot().playing) controller.toggle();
   }
@@ -150,8 +159,11 @@ export function PreviewCard({ run }: { run: AssistantRun }) {
           <p className="type-caption muted">
             {Math.round(preview.duration_seconds)} s
             {preview.start_seconds > 0 ? ` from ${formatTime(preview.start_seconds, false)}` : ""},
-            same part of the song in both. Not matched in loudness, so the louder one can seem
-            better.
+            same part of the song in both.{" "}
+            {typeof preview.before.integrated_lufs === "number" &&
+            typeof preview.after.integrated_lufs === "number"
+              ? "Matched in loudness while you compare, so the louder one does not seem better."
+              : "Not matched in loudness, so the louder one can seem better."}
           </p>
         </>
       )}

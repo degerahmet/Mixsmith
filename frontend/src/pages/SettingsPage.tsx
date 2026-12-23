@@ -1,6 +1,7 @@
 import { errorMessage } from "../api/client";
 import { AssistantSettings } from "../components/AssistantSettings";
 import { CopyButton } from "../components/CopyButton";
+import { SoundProfileSettings } from "../components/SoundProfileSettings";
 import { ErrorMessage, Loading } from "../components/Status";
 import { Switch } from "../components/ui/Controls";
 import { Icon } from "../components/ui/Icon";
@@ -103,6 +104,12 @@ export function SettingsPage() {
                 <dd>
                   <code className="path">{info.data.database}</code>
                 </dd>
+                <dt>FFmpeg</dt>
+                <dd>
+                  {info.data.ffmpeg_available
+                    ? "Found. It opens audio files that the built-in decoders cannot read."
+                    : "Not found. WAV, FLAC, MP3, and AIFF work without it; install it only for files that do not open."}
+                </dd>
               </dl>
             )}
             <p className="muted small">
@@ -114,6 +121,10 @@ export function SettingsPage() {
 
         <Reveal>
           <AssistantSettings />
+        </Reveal>
+
+        <Reveal>
+          <SoundProfileSettings />
         </Reveal>
 
         <Reveal>

@@ -8,6 +8,7 @@ installed. FFmpeg always runs with an argument list, never through a shell.
 import json
 import shutil
 import subprocess
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -158,7 +159,8 @@ def write(
         # Integer formats cannot hold overs; clip rather than wrap around.
         buffer = np.clip(buffer, -1.0, 1.0)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
+    # Unique, because two requests can make the same cached file at the same time.
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     sf_format = {"wav": "WAV", "flac": "FLAC", "aiff": "AIFF"}[file_format]
     try:
         _write_file(tmp, buffer, sample_rate, sf_format, subtype, tags)
@@ -179,7 +181,7 @@ def write_mp3(
     if not mp3_supported():
         raise AudioError("This installation cannot write MP3 files. Use WAV or FLAC.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         _write_file(
             tmp,

@@ -139,7 +139,7 @@ export function VersionCompare({
           label={matchLabel}
           description={
             match
-              ? "Lowers the louder version by the difference in measured integrated loudness, so you judge tone and dynamics, not level. Your volume comes back when you turn this off."
+              ? "Lowers the louder version by the difference in measured integrated loudness, so you judge tone and dynamics, not level. Only this comparison is affected, never the mix or an export."
               : liveSide
                 ? `Needs a measurement of both versions. ${liveSide} is the live mix, which is not measured: render a preview of the mix and compare that instead.`
                 : "Needs a measured integrated loudness for both versions."

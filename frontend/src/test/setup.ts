@@ -23,7 +23,13 @@ class FakeObserver {
 /** Counts contexts and sources, so tests can prove playback was not restarted. */
 export const audio = { contexts: 0, sources: 0, stops: 0, time: 0 };
 
-const param = () => ({ value: 1, setTargetAtTime() {}, setValueAtTime() {} });
+const param = () => ({
+  value: 1,
+  setTargetAtTime() {},
+  setValueAtTime() {},
+  linearRampToValueAtTime() {},
+  cancelScheduledValues() {},
+});
 const node = () => ({ connect() {}, disconnect() {}, gain: param(), pan: param() });
 
 class FakeAudioContext {

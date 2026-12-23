@@ -34,6 +34,7 @@ from app.agents.policies import HEAVY_TOOLS, changes_session
 from app.agents.resources import ResourceManager, ResourceUnavailableError
 from app.agents.schemas import PlanStep, StepError, StepResult
 from app.agents.validator import operation_signature
+from app.services import history
 from app.tools.registry import ProjectScope, ToolCallError, ToolContext, ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -72,6 +73,8 @@ class RunContext:
     # Called before the first session change (the orchestrator snapshots the session).
     before_first_change: Callable[[], None] | None = None
     changed: bool = False
+    # Why the session is being changed, for the version history (the plan's summary).
+    explanation: str | None = None
 
     def check(self) -> None:
         if self.token.cancelled:
@@ -300,7 +303,10 @@ class PlanExecutor:
                 ):
                     data = self._invoke(ctx, tool, args)
             else:
-                data = self._invoke(ctx, tool, args)
+                with history.source(
+                    execution_id=ctx.execution_id, explanation=ctx.explanation or purpose
+                ):
+                    data = self._invoke(ctx, tool, args)
         except ResourceUnavailableError as exc:
             if exc.code == "cancelled":
                 raise ExecutionCancelledError() from exc

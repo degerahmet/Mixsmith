@@ -21,6 +21,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
+from app.services import history
+
 logger = logging.getLogger(__name__)
 
 ErrorCode = Literal[
@@ -158,7 +160,9 @@ class ToolRegistry:
                 f"Invalid arguments for {name}: {describe_errors(exc)}",
                 errors=field_errors(exc),
             ) from exc
-        result: BaseModel = spec.handler(ctx, parsed)
+        # Whatever a tool changes is an agent edit in the version history.
+        with history.source(author="agent"):
+            result: BaseModel = spec.handler(ctx, parsed)
         expected: type[BaseModel] = spec.output_model
         if not isinstance(result, expected):
             raise TypeError(f"{name} returned {type(result).__name__}")

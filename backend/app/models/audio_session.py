@@ -38,6 +38,9 @@ class AudioSession(Base):
     master_effects: Mapped[list[dict[str, Any]]] = mapped_column(
         JSON, default=list, server_default="[]"
     )
+    # What an imported project held and what was not carried over
+    # (app.importers.base.ImportReport). None for sessions built from plain files.
+    import_report: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, server_default=func.now()
     )

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 
 import { ApiError, errorMessage } from "../api/client";
@@ -392,11 +392,13 @@ function Workspace(props: LoadedProps) {
 
   const [matched, setMatched] = useState(false);
   const match = loudnessMatch(analysisOf(a), analysisOf(b));
-  useLoudnessMatch(
-    controller,
-    matched && match !== null,
-    match && active === match.side ? match.db : 0,
-  );
+  const trimmedKey = matched && match ? (match.side === "A" ? aKey : bKey) : null;
+  useLoudnessMatch(controller, trimmedKey, match?.db ?? 0);
+
+  // Load the picked render ahead, so that the first switch is as quick as the next ones.
+  useEffect(() => {
+    if (thisSession && b) controller.prepareVersion(toPlaybackVersion(b, length));
+  }, [controller, thisSession, b, length]);
 
   const busy = list.some(isActiveRender);
   const previewRunning =

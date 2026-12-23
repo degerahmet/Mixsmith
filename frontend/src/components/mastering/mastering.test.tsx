@@ -46,17 +46,18 @@ it("switches sides at the same position without restarting the audio", async () 
   const { user, playback } = open(fake);
   const heads = within(await screen.findByRole("group", { name: "Listen to" }));
   await user.click(heads.getByRole("button", { name: /Mastered/ }));
-  await waitFor(() => expect(playback.engine.channelIds).toHaveLength(2));
+  await waitFor(() => expect(playback.engine.activeGroup).toBe("comparison"));
   await user.click(
     within(screen.getByRole("region", { name: "Compare" })).getByRole("button", { name: "Play" }),
   );
   await waitFor(() => expect(playback.engine.getSnapshot().playing).toBe(true));
-  await waitFor(() => expect(audio.sources).toBe(2));
+  // Both sides, and the two tracks of the live mix that waits in the background.
+  await waitFor(() => expect(audio.sources).toBe(4));
   audio.time += 12;
   await user.click(heads.getByRole("button", { name: /Original/ }));
   expect(heads.getByRole("button", { name: /Original/ })).toHaveAttribute("aria-pressed", "true");
   expect(playback.engine.position).toBeCloseTo(12, 0);
-  expect(audio).toMatchObject({ sources: 2, stops: 0, contexts: 1 });
+  expect(audio).toMatchObject({ sources: 4, stops: 0, contexts: 1 });
   expect(playback.getState().version).toMatchObject({ label: "Original" });
 });
 

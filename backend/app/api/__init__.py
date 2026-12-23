@@ -5,10 +5,13 @@ from app.api import (
     assistant,
     audio,
     auth,
+    feedback,
+    imports,
     items,
     mastering,
     projects,
     renders,
+    revisions,
     system,
     tracks,
     users,
@@ -16,8 +19,11 @@ from app.api import (
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(projects.router)
+api_router.include_router(imports.router)
 api_router.include_router(tracks.router)
 api_router.include_router(renders.router)
+api_router.include_router(revisions.router)
+api_router.include_router(feedback.router)
 api_router.include_router(mastering.router)
 api_router.include_router(audio.router)
 api_router.include_router(assistant.router)

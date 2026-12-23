@@ -46,6 +46,10 @@ class Render(Base):
     worker_pid: Mapped[int | None] = mapped_column(Integer)
     # Session revision the render was taken from.
     session_revision: Mapped[int | None] = mapped_column(Integer)
+    # The history entry whose settings were rendered (see app.services.history).
+    revision_id: Mapped[str | None] = mapped_column(
+        ForeignKey("session_revisions.id", ondelete="SET NULL"), index=True
+    )
     mix: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # app.audio.analysis.AnalysisReport of the rendered file.
     analysis: Mapped[dict[str, Any] | None] = mapped_column(JSON)

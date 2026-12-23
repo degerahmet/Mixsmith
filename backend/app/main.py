@@ -23,6 +23,14 @@ TAGS = [
     },
     {"name": "renders", "description": "Offline mixdowns to previews/ and exports/."},
     {
+        "name": "versions",
+        "description": "Version history: every change to a session, restore, preview, compare.",
+    },
+    {
+        "name": "feedback",
+        "description": "Local feedback on replies and versions, and the Personal Sound Profile.",
+    },
+    {
         "name": "mastering",
         "description": "Adaptive mastering without an AI provider: chains, candidates, "
         "technical evaluation, reference comparison, and verified exports.",

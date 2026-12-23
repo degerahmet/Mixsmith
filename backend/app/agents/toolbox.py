@@ -34,6 +34,7 @@ from app.agents.policies import (
     changes_session,
 )
 from app.agents.resources import ResourceManager, ResourceUnavailableError
+from app.services import history
 from app.tools.registry import ProjectScope, ToolContext, ToolRegistry, ToolSpec
 
 MAX_ATTEMPTS = 3
@@ -95,6 +96,8 @@ class Toolbox:
         resources: ResourceManager | None = None,
         cancel: CancelToken | None = None,
         deadline: float | None = None,
+        run_id: str | None = None,
+        explanation: str | None = None,
     ) -> None:
         self._full = registry
         # Most important first; the context manager drops from the end.
@@ -112,6 +115,8 @@ class Toolbox:
         self.resources = resources
         self.cancel = cancel or CancelToken()
         self.deadline = deadline
+        # For the version history: which run made a change, and what the user asked for.
+        self._origin = {"execution_id": run_id, "explanation": explanation}
         self.calls = 0
         self._failed: dict[str, int] = {}
         self._reads: dict[tuple[str, int | None], int] = {}
@@ -188,7 +193,8 @@ class Toolbox:
             refused = self._refuse(name, args)
             if refused is not None:
                 return refused
-            result = self._run(name, args)
+            with history.source(**self._origin):
+                result = self._run(name, args)
             self._remember(name, args, result)
             return result
 

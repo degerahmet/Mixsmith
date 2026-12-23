@@ -29,6 +29,8 @@ class ProjectSettings(BaseModel):
     ai_provider: AIProvider = "none"
     # The Ollama model to use when ai_provider is "ollama", for example "llama3.1:8b".
     ollama_model: str | None = Field(default=None, max_length=200)
+    # Picks which genre preferences of the Personal Sound Profile apply.
+    genre: str | None = Field(default=None, max_length=50)
 
 
 class ProjectSettingsUpdate(BaseModel):
@@ -43,6 +45,7 @@ class ProjectSettingsUpdate(BaseModel):
     export_format: ExportFormat | None = None
     ai_provider: AIProvider | None = None
     ollama_model: str | None = Field(default=None, max_length=200)
+    genre: str | None = Field(default=None, max_length=50)
 
 
 class ProjectCreate(BaseModel):

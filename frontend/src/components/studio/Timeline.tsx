@@ -9,7 +9,14 @@ import {
 } from "react";
 import WaveSurfer from "wavesurfer.js";
 
-import type { EngineSnapshot, LoadState, PlaybackEngine } from "../../audio/engine";
+import {
+  type EngineSnapshot,
+  type LoadState,
+  type LoopRange,
+  MIN_LOOP_SECONDS,
+  type PlaybackEngine,
+} from "../../audio/engine";
+import { usePlaybackController, usePlaybackState } from "../../audio/playback";
 import { formatTime } from "../../audio/format";
 import { useAnimationFrame } from "../../audio/usePlayback";
 import { errorMessage } from "../../api/client";
@@ -426,16 +433,67 @@ export function Timeline({
     }
   });
 
-  function seekOnRuler(event: MouseEvent<HTMLDivElement>) {
+  // Press on the ruler to seek; drag across it to loop that part.
+  const controller = usePlaybackController();
+  const { loop, loopRange } = usePlaybackState();
+  const rulerPress = useRef<{ x: number; at: number } | null>(null);
+  const [marking, setMarking] = useState<LoopRange | null>(null);
+
+  function rulerSeconds(event: PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    engine.seek((event.clientX - rect.left) / zoom);
+    return Math.min(duration, Math.max(0, (event.clientX - rect.left) / zoom));
   }
+
+  function onRulerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    rulerPress.current = { x: event.clientX, at: rulerSeconds(event) };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onRulerMove(event: PointerEvent<HTMLDivElement>) {
+    const press = rulerPress.current;
+    if (!press || (!marking && Math.abs(event.clientX - press.x) < DRAG_THRESHOLD)) return;
+    const at = rulerSeconds(event);
+    setMarking({ start: Math.min(press.at, at), end: Math.max(press.at, at) });
+  }
+
+  function onRulerUp(event: PointerEvent<HTMLDivElement>) {
+    const press = rulerPress.current;
+    rulerPress.current = null;
+    setMarking(null);
+    if (!press) return;
+    if (!marking) engine.seek(rulerSeconds(event));
+    else if (marking.end - marking.start >= MIN_LOOP_SECONDS) controller.setLoopRange(marking);
+  }
+
+  const shownLoop = marking ?? loopRange;
 
   return (
     <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll} data-lenis-prevent>
       <div className="timeline-grid" style={{ width: contentWidth }}>
         <div className="lane-row ruler-row" style={{ height: rulerHeight }}>
-          <div className="lane ruler-lane" onClick={seekOnRuler}>
+          <div
+            className="lane ruler-lane"
+            title="Click to move the playhead. Drag to loop a section."
+            onPointerDown={onRulerDown}
+            onPointerMove={onRulerMove}
+            onPointerUp={onRulerUp}
+            onPointerCancel={() => {
+              rulerPress.current = null;
+              setMarking(null);
+            }}
+          >
+            {shownLoop && (
+              <span
+                className="ruler-loop"
+                data-off={(!marking && !loop) || undefined}
+                style={{
+                  left: shownLoop.start * zoom,
+                  width: (shownLoop.end - shownLoop.start) * zoom,
+                }}
+                aria-hidden="true"
+              />
+            )}
             <Ruler duration={duration} zoom={zoom} width={contentWidth} />
           </div>
         </div>
