@@ -53,7 +53,7 @@ def create(db: Session, project: Project, track: Track) -> Separation:
     """Queue a separation. Raises AudioError if it cannot work, before anything starts."""
     problem = separation.problem()
     if problem:
-        raise separation.SeparationUnavailableError(f"{problem}. Run: {separation.SETUP_COMMAND}")
+        raise separation.SeparationUnavailableError(f"{problem}. Run: {separation.setup_command()}")
     if track.duration_seconds > separation.MAX_SECONDS:
         raise AudioError(
             f"Only files up to {separation.MAX_SECONDS // 60} minutes can be separated"

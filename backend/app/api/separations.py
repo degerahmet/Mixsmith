@@ -44,7 +44,7 @@ def support() -> SeparationSupport:
     return SeparationSupport(
         available=problem is None,
         problem=problem,
-        setup_command=separation.SETUP_COMMAND,
+        setup_command=separation.setup_command(),
         model=model.name,
         model_license=model.license,
         model_source=model.source,

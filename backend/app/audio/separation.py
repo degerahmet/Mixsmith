@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 
 SEPARATOR_DIR = Path(__file__).resolve().parents[2] / "separator"
 WORKER = SEPARATOR_DIR / "worker.py"
-SETUP_COMMAND = "python3 scripts/setup_vocals.py"
 MODEL_RATE = 44_100
 # The whole file is held in memory several times over.
 MAX_SECONDS = 20 * 60
@@ -64,6 +63,16 @@ def model_info() -> ModelInfo:
 def environment_python() -> Path:
     name = "Scripts/python.exe" if os.name == "nt" else "bin/python"
     return settings.separator_venv / name
+
+
+def setup_command() -> str:
+    """What to run to install what is missing. Docker needs two steps, one at a time."""
+    compose = settings.compose_command
+    if not compose:
+        return "python3 scripts/setup_vocals.py"
+    if not environment_python().is_file():
+        return f"echo WITH_VOCALS=true >> .env && {compose} up --build -d"
+    return f"{compose} exec backend python -m separator.download_model"
 
 
 def problem() -> str | None:
@@ -122,7 +131,7 @@ def separate(
     """
     missing = problem()
     if missing:
-        raise SeparationUnavailableError(f"{missing}. Run: {SETUP_COMMAND}")
+        raise SeparationUnavailableError(f"{missing}. Run: {setup_command()}")
     if audio.shape[1] > MAX_SECONDS * sample_rate:
         raise AudioError(f"Only files up to {MAX_SECONDS // 60} minutes can be separated")
     if audio.shape[0] > 2:

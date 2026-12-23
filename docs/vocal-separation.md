@@ -11,9 +11,17 @@ python3 scripts/setup_vocals.py
 
 It shows the sizes and asks before it downloads. On a Mac, plan for about 2.5 GB (an estimate): 0.9 GB for
 the model and the rest for PyTorch. On Linux it is about 7 GB, because PyTorch brings its CUDA
-libraries. It needs Python 3.12, 3.13, or 3.14. It does not run inside the Docker containers.
+libraries. It needs Python 3.12 or 3.13; on 3.14 the library installs but cannot load the model.
 
 To uninstall, delete `backend/.venv-separator` and `DATA_DIR/models/separation`.
+
+### With Docker
+
+The steps are in the [README](../README.md#vocal-separation-with-docker). `WITH_VOCALS=true` builds
+the environment into the backend image, with a Python of its own and PyTorch for the processor
+only (about 1.6 GB, from `separator/requirements-docker.lock`). `python -m separator.download_model`
+puts the model in the data folder. In a container with two processor cores, 16 seconds of audio
+took one minute, and the container used 3 GB at its peak.
 
 ## Use
 
@@ -48,7 +56,7 @@ session stays as it was.
 - **Its own environment.** audio-separator needs `beartype<0.19` and the backend's FastMCP needs
   a newer one, so they cannot share one. It also means that the model's memory is returned when
   the job ends, and that Stop takes effect at once.
-- **Offline.** The worker refuses network connections. Only the setup script downloads, from
+- **Offline.** The worker refuses network connections. Only the setup downloads, from
   fixed addresses, and it checks every file against a SHA-256 in `separator/model.json`.
 - **Levels.** audio-separator turns down anything that peaks too high. The worker gives it
   headroom and takes only the vocals; Mixsmith computes the instrumental at the source's own

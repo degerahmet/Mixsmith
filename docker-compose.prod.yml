@@ -9,13 +9,17 @@ name: mixsmith-prod
 
 services:
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        WITH_VOCALS: ${WITH_VOCALS:-false}
     restart: unless-stopped
     environment:
       ENVIRONMENT: production
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      COMPOSE_COMMAND: docker compose -f docker-compose.prod.yml
       # SQLite takes one writer at a time; a single worker keeps that simple.
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
     volumes:
