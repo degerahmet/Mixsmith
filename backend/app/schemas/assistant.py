@@ -149,6 +149,9 @@ class ConversationMessage(BaseModel):
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
     notices: list[str] = Field(default_factory=list)
     error: MessageError | None = None
+    # Tokens the provider reported for the run that wrote this reply; None if it did not.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class ConversationSummary(BaseModel):

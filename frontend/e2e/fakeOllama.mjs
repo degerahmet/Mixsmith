@@ -52,7 +52,7 @@ const server = createServer(async (request, response) => {
         await pause(30);
       }
       return response.end(
-        `${JSON.stringify({ model: MODEL, message: { role: "assistant", content: "" }, done: true, done_reason: "stop" })}\n`,
+        `${JSON.stringify({ model: MODEL, message: { role: "assistant", content: "" }, done: true, done_reason: "stop", prompt_eval_count: 1000, eval_count: 20 })}\n`,
       );
     default:
       return json({});

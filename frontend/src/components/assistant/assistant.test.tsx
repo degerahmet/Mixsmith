@@ -50,6 +50,24 @@ describe("sending and streaming", () => {
     expect(screen.getAllByText("Warm up the vocal")).toHaveLength(1);
   });
 
+  it("shows the tokens a provider reports, live and saved", async () => {
+    await ask("Warm up the vocal");
+    expect(screen.queryByText(/tokens/)).toBeNull();
+    emit("usage.updated", { input_tokens: 1000, output_tokens: 20 });
+    expect(await screen.findByText("1,020 tokens (1,000 in, 20 out)")).toBeVisible();
+    act(() => backend.finish("Done.", "completed", { input_tokens: 2100, output_tokens: 50 }));
+    expect(await screen.findByText("2,150 tokens (2,100 in, 50 out)")).toBeVisible();
+    expect(screen.getByText("Conversation: 2,150 tokens (2,100 in, 50 out)")).toBeVisible();
+  });
+
+  it("shows no token count when the provider reports none", async () => {
+    await ask("Hello");
+    act(() => backend.finish("Hi there."));
+    await screen.findByRole("button", { name: "Send message" });
+    expect(screen.getByText("Hi there.")).toBeVisible();
+    expect(screen.queryByText(/tokens/)).toBeNull();
+  });
+
   it("adds a line with Shift+Enter and does not send", async () => {
     const user = userEvent.setup();
     renderStudio(backend.projectId);

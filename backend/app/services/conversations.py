@@ -154,7 +154,8 @@ def next_position(db: Session, conversation_id: str) -> int:
     return (last or 0) + 1
 
 
-def message_info(row: AgentMessage) -> ConversationMessage:
+def message_info(row: AgentMessage, run: AgentRun | None = None) -> ConversationMessage:
+    """``run`` is the run that wrote the message, for its token counts."""
     return ConversationMessage.model_validate(
         {
             "id": row.id,
@@ -167,6 +168,8 @@ def message_info(row: AgentMessage) -> ConversationMessage:
             "tool_calls": row.tool_calls or [],
             "notices": row.notices or [],
             "error": row.error,
+            "input_tokens": run.input_tokens if run else None,
+            "output_tokens": run.output_tokens if run else None,
         }
     )
 
@@ -222,13 +225,17 @@ def detail(db: Session, row: AgentConversation) -> ConversationDetail:
         .where(AgentRun.conversation_id == row.id)
         .order_by(AgentRun.created_at, AgentRun.id)
     ).all()
+    by_id = {run.id: run for run in runs}
     active = next((run.id for run in runs if run.state in ACTIVE_STATES), None)
     summary = Summary.model_validate(row.summary).text() if row.summary else None
     return ConversationDetail.model_validate(
         {
             **_summary_fields(row, len(items), active is not None),
             "summary": summary or None,
-            "messages": [message_info(item) for item in items],
+            "messages": [
+                message_info(item, by_id.get(item.run_id or "") if item.role != "user" else None)
+                for item in items
+            ],
             "runs": [run_info(db, run) for run in runs if run.changes or run.id == active],
             "active_run_id": active,
         }

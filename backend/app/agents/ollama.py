@@ -58,6 +58,8 @@ from app.agents.base import (
     ToolCallFinished,
     ToolCallStarted,
     Usage,
+    UsageUpdate,
+    add_counts,
 )
 from app.agents.config import AssistantConfig, OllamaConfig
 from app.agents.prompts import system_prompt
@@ -399,8 +401,8 @@ def _system(turn: AgentTurn, *, tools: bool) -> dict[str, Any]:
 class ChatResult:
     content: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
-    input_tokens: int = 0
-    output_tokens: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class OllamaProvider(AgentProvider):
@@ -592,8 +594,8 @@ class OllamaProvider(AgentProvider):
             message = chunk.get("message") or {}
             text.append(str(message.get("content") or ""))
             if chunk.get("done"):
-                input_tokens = int(chunk.get("prompt_eval_count") or 0)
-                output_tokens = int(chunk.get("eval_count") or 0)
+                input_tokens = _count(chunk, "prompt_eval_count")
+                output_tokens = _count(chunk, "eval_count")
         if cancel.cancelled:
             raise AgentError("cancelled", "The plan request was cancelled")
         return StructuredResponse(
@@ -871,10 +873,12 @@ class OllamaProvider(AgentProvider):
                     else:
                         yield TextDelta(text=piece)
                 if chunk.get("done"):
-                    result.input_tokens = int(chunk.get("prompt_eval_count") or 0)
-                    result.output_tokens = int(chunk.get("eval_count") or 0)
-        state.input_tokens += result.input_tokens
-        state.output_tokens += result.output_tokens
+                    result.input_tokens = _count(chunk, "prompt_eval_count")
+                    result.output_tokens = _count(chunk, "eval_count")
+        state.input_tokens = add_counts(state.input_tokens, result.input_tokens)
+        state.output_tokens = add_counts(state.output_tokens, result.output_tokens)
+        if result.input_tokens is not None or result.output_tokens is not None:
+            yield UsageUpdate(usage=state.usage())
         if tools and not result.tool_calls and tool_names:
             parsed = parse_text_tool_calls(result.content, tool_names)
             if parsed:
@@ -886,6 +890,12 @@ class OllamaProvider(AgentProvider):
         return result
 
 
+def _count(chunk: dict[str, Any], key: str) -> int | None:
+    """A token count of a finished answer. Ollama leaves out counts it does not have."""
+    value = chunk.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 @dataclass
 class _TurnState:
     client: OllamaClient
@@ -894,8 +904,8 @@ class _TurnState:
     stream_tools: bool
     budget: int
     tool_result_chars: int
-    input_tokens: int = 0
-    output_tokens: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
     # Estimated size of the tool definitions, which count against the context too.
     tool_tokens: int = 0
     slot: Callable[[], contextlib.AbstractContextManager[None]] = contextlib.nullcontext

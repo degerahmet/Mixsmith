@@ -4,7 +4,14 @@
  */
 import { formatDb, formatPan } from "../../audio/format";
 import type { AssistantAttachment } from "../../hooks/useAssistant";
-import type { ProviderId, Render, RunState, Track, ToolCallRecord } from "../../api/types";
+import type {
+  ProviderId,
+  Render,
+  RunState,
+  TokenUsage,
+  Track,
+  ToolCallRecord,
+} from "../../api/types";
 import type { IconName } from "../ui/Icon";
 
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
@@ -42,6 +49,29 @@ export function stateLabel(state: RunState, renderSeconds: number | null = null)
   return state === "rendering" && renderSeconds !== null && renderSeconds >= 2
     ? `${label} ${Math.round(renderSeconds)} s`
     : label;
+}
+
+// Tokens
+
+/** Adds up what was reported. A count nobody reported stays null. */
+export function sumUsage(items: (TokenUsage | null)[]): TokenUsage {
+  const sum = (key: keyof TokenUsage) => {
+    const known = items.map((item) => item?.[key] ?? null).filter((n) => n !== null);
+    return known.length > 0 ? known.reduce((a, b) => a + b, 0) : null;
+  };
+  return { input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens") };
+}
+
+/** "1,240 tokens (1,200 in, 40 out)", or null when nothing was reported. */
+export function usageLabel(usage: TokenUsage | null): string | null {
+  const input = usage?.input_tokens ?? null;
+  const output = usage?.output_tokens ?? null;
+  const n = (value: number) => value.toLocaleString("en-US");
+  if (input !== null && output !== null) {
+    return `${n(input + output)} tokens (${n(input)} in, ${n(output)} out)`;
+  }
+  if (input !== null) return `${n(input)} input tokens`;
+  return output !== null ? `${n(output)} output tokens` : null;
 }
 
 // Tool calls

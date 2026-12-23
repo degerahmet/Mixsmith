@@ -939,6 +939,13 @@
   padding-bottom: var(--space-5);
 }
 
+.ai-usage {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
 .ai-dock-note {
   margin: 0;
   text-align: center;

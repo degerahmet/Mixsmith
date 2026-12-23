@@ -19,6 +19,7 @@ import type {
   ConversationSummary,
   ProviderId,
   Render,
+  TokenUsage,
   ToolCallRecord,
   Track,
 } from "../../api/types";
@@ -53,7 +54,9 @@ import {
   parseContext,
   splitMentions,
   stateLabel,
+  sumUsage,
   targetTrackIds,
+  usageLabel,
 } from "../assistant/format";
 import { MessageText } from "../assistant/MessageText";
 import { PreferencePrompt } from "../assistant/PreferencePrompt";
@@ -144,6 +147,11 @@ function ToolList({ calls }: { calls: ToolCallRecord[] }) {
       ))}
     </ul>
   );
+}
+
+function UsageNote({ usage }: { usage: TokenUsage | null }) {
+  const label = usageLabel(usage);
+  return label && <p className="ai-usage">{label}</p>;
 }
 
 function UserMessage({ content, trackIds }: { content: string; trackIds: number[] }) {
@@ -240,6 +248,7 @@ function AssistantMessage({
           {run && run.changes.length > 0 && run.decision !== "rejected" ? "Continue" : "Try again"}
         </Button>
       )}
+      <UsageNote usage={message} />
       {message.status === "completed" && message.content && (
         <FeedbackControls
           projectId={projectId}
@@ -289,6 +298,7 @@ function LiveReply({ turn }: { turn: LiveTurn }) {
             {turn.error}
           </p>
         )}
+        <UsageNote usage={turn.usage} />
       </li>
     </>
   );
@@ -714,6 +724,7 @@ function PanelView({
     if (question) void send(question.content, question.selected_track_ids);
   }
   const empty = messages.length === 0 && !chat.live;
+  const totalUsage = usageLabel(sumUsage([...messages, chat.live?.usage ?? null]));
   const shownError = startError ?? chat.error;
   const { scroller, content } = useStickToBottom(conversationId, empty);
   const title = conversation.data?.title ?? "New conversation";
@@ -889,6 +900,14 @@ function PanelView({
               attachableRenders={renders.filter((r) => r.status === "done")}
               onAttach={(attachment) => update({ attachments: [...view.attachments, attachment] })}
             />
+            {totalUsage && openProvider && (
+              <p
+                className="ai-usage ai-dock-note"
+                title={`As reported by ${PROVIDER_NAMES[openProvider]}. Each reply reads its context again, so input adds up. Replies without a report are not counted.`}
+              >
+                Conversation: {totalUsage}
+              </p>
+            )}
             {openProvider === "codex" && variant === "full" && (
               <p className="type-caption muted ai-dock-note">
                 Messages and tool results go to OpenAI. Audio files never do.
