@@ -214,6 +214,8 @@ Without Docker (installs from the lock files, migrates, and starts both servers)
 python3 scripts/dev.py           # --full (with vocals), --demo, --setup, --check, --api-port, --web-port
 ```
 
+Desktop packages (`python3 desktop/build.py`, see [docs/desktop.md](docs/desktop.md)) start `app/desktop.py`. An installed app must not write to its own folder: put caches and logs in `DATA_DIR`. The packages contain Pedalboard, so never upload or publish them without the owner's explicit approval.
+
 Before you finish a change, run what CI runs:
 
 ```bash

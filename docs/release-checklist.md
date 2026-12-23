@@ -19,6 +19,7 @@ of this table that covered was not recorded, so none is marked as done.
 | Check | How | Expected |
 | --- | --- | --- |
 | Fresh setup on macOS (Apple Silicon) | In a new clone: `python3 scripts/dev.py --check --demo` | "Check passed" |
+| Desktop packages | Install the `.dmg` on a Mac and the `.exe` on a PC ([desktop.md](desktop.md)), import a song, separate it, export, quit, and start again | Works, apart from the warning about an unknown developer |
 | Docker | `docker compose up --build`, open http://localhost:5173, import a file | Works; Settings finds Ollama if it runs on the host |
 | Production images | `SECRET_KEY=... make prod-up`, import a file over 1 MB at http://localhost:8080 | Import succeeds |
 | Real Ollama | `cd backend && MIXSMITH_LIVE_OLLAMA=qwen3:4b .venv/bin/pytest tests/test_assistant_ollama.py -k live` | Passes; otherwise note the model and the message |

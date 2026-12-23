@@ -1,0 +1,22 @@
+Mixsmith is licensed under PolyForm Noncommercial 1.0.0 (LICENSE).
+
+This package also contains other people's software under its own terms. The license text of
+every Python package is in its *.dist-info folder in the site-packages folders of python/ and
+separator-python/, Python's own license is in its lib folder, and the licenses of the packages
+in the web app are in web/licenses.txt. These ask for more than a notice:
+
+Pedalboard (GPL-3.0), with JUCE, the VST3 SDK, Rubber Band, FFTW, and LAME inside
+    Source: https://github.com/spotify/pedalboard, the tag of the version in
+    python/**/pedalboard-*.dist-info
+
+libsndfile, inside soundfile (LGPL-2.1-or-later)
+    Source: https://github.com/libsndfile/libsndfile
+libsoxr, inside soxr (LGPL-2.1-or-later)
+    Source: https://github.com/dofuuz/python-soxr
+    Both are separate library files in site-packages that you can replace.
+
+certifi (MPL-2.0), unchanged
+    Source: https://github.com/certifi/python-certifi
+
+The vocal model, Mel-Band RoFormer Vocal by Kimberley Jensen (MIT)
+    Source: https://huggingface.co/KimberleyJSN/melbandroformer

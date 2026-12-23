@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=2048, ge=1)
     # The separate Python environment of vocal separation (scripts/setup_vocals.py).
     separator_venv: Path = DEFAULT_SEPARATOR_VENV
+    # Where its model is. Defaults to DATA_DIR/models/separation; the desktop app brings it.
+    separation_models_dir: Path = Path()
     # Set by the Compose files, so messages can show commands that work with Docker.
     compose_command: str = ""
 
@@ -102,6 +104,12 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def default_separation_models_dir(self) -> "Settings":
+        if self.separation_models_dir == Path():
+            self.separation_models_dir = self.data_dir / "models" / "separation"
+        return self
+
+    @model_validator(mode="after")
     def refuse_raw_audio_upload(self) -> "Settings":
         if self.allow_raw_audio_upload:
             raise ValueError(
@@ -132,10 +140,6 @@ class Settings(BaseSettings):
     @property
     def projects_dir(self) -> Path:
         return self.data_dir / "projects"
-
-    @property
-    def separation_models_dir(self) -> Path:
-        return self.data_dir / "models" / "separation"
 
 
 @lru_cache
