@@ -1,6 +1,7 @@
 """Separates the vocals of one file. Runs in backend/.venv-separator, never in the backend.
 
-    python worker.py --models <folder> --input mix.wav --output vocals.wav
+    python worker.py --models <folder> --model <file> \
+        --input mix.wav --output vocals.wav --parent <pid>
 
 The backend (app/services/separations.py) starts one process per job, so the model's memory
 is returned when the job ends and cancelling is a kill. The input is a 44.1 kHz stereo float
@@ -15,6 +16,7 @@ import argparse
 import json
 import os
 import socket
+import sys
 import threading
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -45,12 +47,27 @@ def refuse_network() -> None:
     socket.socket.connect_ex = refuse  # type: ignore[method-assign]
 
 
-def exit_with_parent() -> None:
-    """End when the backend does: it holds the other end of stdin and never writes to it."""
+def exit_with_parent(parent: int) -> None:
+    """End when the backend does: it holds the other end of stdin and never writes to it.
+
+    Not on Windows. There, a thread that waits for stdin blocks every library that looks at
+    stdin while it loads, so this waits for the end of the backend's process instead.
+    """
 
     def wait() -> None:
-        while os.read(0, 1):
-            pass
+        if sys.platform == "win32":
+            import ctypes
+
+            synchronize, forever = 0x00100000, 0xFFFFFFFF
+            kernel = ctypes.WinDLL("kernel32")
+            kernel.OpenProcess.restype = ctypes.c_void_p
+            kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+            handle = kernel.OpenProcess(synchronize, False, parent)
+            if handle:
+                kernel.WaitForSingleObject(handle, forever)
+        else:
+            while os.read(0, 1):
+                pass
         os._exit(1)
 
     threading.Thread(target=wait, daemon=True).start()
@@ -62,6 +79,7 @@ def main() -> None:
     parser.add_argument("--model", required=True, help="file name of the weights")
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--parent", type=int, required=True, help="process id of the backend")
     options = parser.parse_args()
 
     events = os.fdopen(os.dup(1), "w", buffering=1)
@@ -70,7 +88,7 @@ def main() -> None:
     def emit(**event: Any) -> None:
         events.write(json.dumps(event) + "\n")
 
-    exit_with_parent()
+    exit_with_parent(options.parent)
     refuse_network()
     # Operations that Apple's GPU backend lacks run on the CPU instead of failing.
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")

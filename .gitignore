@@ -24,3 +24,6 @@ dist/
 
 # Local data: SQLite database and project workspaces (audio)
 backend/data/
+
+# Desktop packages (desktop/build.py)
+/build/

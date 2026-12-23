@@ -8,7 +8,7 @@ import type { NamedSection, Track, TrackUpdate } from "../../api/types";
 import { formatDb, formatTime } from "../../audio/format";
 import { Button } from "../ui/Button";
 import { Slider } from "../ui/Controls";
-import { DEFAULT_FADE_SECONDS, matches, sectionLevel, withSectionLevel } from "./sectionLevels";
+import { DEFAULT_FADE_SECONDS, matches, sectionLevel, withSectionLevel } from "./levelChanges";
 
 const formatLevel = (db: number) => (db === 0 ? "Same" : formatDb(db));
 

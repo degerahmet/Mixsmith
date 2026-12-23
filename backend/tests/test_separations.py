@@ -395,7 +395,7 @@ def test_reports_what_is_missing(
     python.parent.mkdir(parents=True)
     python.touch()
     folder = tmp_path / "models"
-    monkeypatch.setattr(type(settings), "separation_models_dir", property(lambda _: folder))
+    monkeypatch.setattr(settings, "separation_models_dir", folder)
     folder.mkdir()
     for file in separation.model_info().files:
         (folder / file.name).write_bytes(b"half")
@@ -406,7 +406,7 @@ def test_a_running_download_is_told_apart_from_an_abandoned_one(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "separator_venv", tmp_path / "venv")
-    monkeypatch.setattr(type(settings), "separation_models_dir", property(lambda _: tmp_path))
+    monkeypatch.setattr(settings, "separation_models_dir", tmp_path)
     python = separation.environment_python()
     python.parent.mkdir(parents=True)
     python.touch()

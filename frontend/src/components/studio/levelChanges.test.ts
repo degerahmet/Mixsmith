@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { LevelChange } from "../../api/types";
-import { sectionLevel, withSectionLevel } from "./sectionLevels";
+import { sectionLevel, withSectionLevel } from "./levelChanges";
 
 const change = (start_seconds: number, end_seconds: number, gain_db: number): LevelChange => ({
   start_seconds,

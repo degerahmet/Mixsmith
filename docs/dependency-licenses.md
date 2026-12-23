@@ -8,6 +8,11 @@ engineering inventory, not legal advice.
 distribute Docker images, installers, or desktop builds: they would contain Pedalboard, and
 the conflict below is avoided for them, not solved.
 
+**Also on 2026-12-23, the copyright holder chose to have [desktop packages](desktop.md) that
+contain everything, Pedalboard included, knowing about this conflict.** Building one for
+yourself is not distribution. Giving one to others is, and no release with packages has been
+approved, so the workflow that builds them does not upload them.
+
 ## Known conflict
 
 ### Pedalboard is GPLv3, and Mixsmith is PolyForm Noncommercial
@@ -47,7 +52,8 @@ Definition. Project texts say "source-available", not "open source".
 
 Every other installed package declares a permissive license (MIT, BSD, ISC, Apache-2.0, 0BSD,
 PSF, Unlicense, BlueOak). A built web app does not contain the notices of its packages yet: a
-release that ships `dist/` needs a generated notices file.
+release that ships `dist/` needs a generated notices file. The desktop packages have one
+(`web/licenses.txt`), and `PACKAGE_LICENSES.txt` for the components in the table above.
 
 ## Vocal separation (optional, installed by the user)
 

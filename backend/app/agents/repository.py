@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.agents.schemas import RESTING_STATES, ExecutionState
+from app.core.process import is_running
 from app.db.types import utcnow
 from app.models import AgentExecution
 
@@ -82,13 +83,7 @@ def worker_gone(row: AgentExecution, is_local_job_active: Callable[[str], bool])
     pid = row.worker_pid
     if pid is None or pid == os.getpid():
         return not is_local_job_active(row.id)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
-    return False
+    return not is_running(pid)
 
 
 def interrupted_error(row: AgentExecution) -> dict[str, Any]:

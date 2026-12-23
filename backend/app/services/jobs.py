@@ -18,6 +18,7 @@ from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from typing import Any, Literal
 
 from app.core.config import settings
+from app.core.process import is_running
 
 logger = logging.getLogger(__name__)
 
@@ -77,13 +78,7 @@ def owner_gone(key: str, pid: int | None) -> bool:
     """
     if pid is None or pid == os.getpid():
         return not is_active(key)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
-    return False
+    return not is_running(pid)
 
 
 def wait(key: str, timeout: float | None = None) -> None:

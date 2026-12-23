@@ -2,6 +2,7 @@
 validation, approval, cancellation, revert, history, events, and status."""
 
 import hashlib
+import os
 from pathlib import Path
 from typing import Any
 
@@ -410,6 +411,41 @@ def test_status_and_config(
 
 
 # Restarts, limits, and duplicates
+
+
+def test_an_execution_that_ends_while_it_is_read_keeps_its_result(
+    client: TestClient,
+    studio: dict[str, Any],
+    fakes: Fakes,
+    orchestrator: AgentOrchestrator,
+    monkeypatch: Any,
+) -> None:
+    from app.agents import repository
+    from app.models import AgentExecution
+    from tests.conftest import TestingSession
+
+    with TestingSession() as db:
+        row = AgentExecution(
+            project_id=studio["id"],
+            session_id=studio["session_id"],
+            request="Balance the mix",
+            mode="auto",
+            approval_mode="automatic_preview",
+            priority="normal",
+            state="executing",
+            worker_pid=os.getpid(),
+        )
+        db.add(row)
+        db.commit()
+        execution_id = row.id
+
+    def ends_now(_: str) -> bool:
+        repository.update(TestingSession, execution_id, state="completed")
+        return False
+
+    monkeypatch.setattr(orchestrator, "_is_active", ends_now)
+    body = client.get(f"{executions_url(studio['id'])}/{execution_id}").json()
+    assert body["state"] == "completed"
 
 
 def test_interrupted_executions_are_failed_not_resumed(

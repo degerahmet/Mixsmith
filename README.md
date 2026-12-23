@@ -221,6 +221,8 @@ make licenses                    # list dependency licenses
 make lock                        # update the backend lock files (needs uv)
 ```
 
+To build a `.dmg` or `.exe` with everything inside, for your own computers, run `python3 desktop/build.py`: see [desktop app](docs/desktop.md).
+
 The development stack in Docker, with hot reload:
 
 ```bash
@@ -289,6 +291,7 @@ Mixsmith started from a FastAPI and React starter kit. Its optional account and 
 | [Assistants](docs/assistants.md) and [local models](docs/local-models.md) | [Design system](docs/design-system.md) |
 | [Privacy](docs/privacy.md) | [Dependency licenses](docs/dependency-licenses.md) |
 | [Troubleshooting](docs/troubleshooting.md) | [Release checklist](docs/release-checklist.md) |
+| | [Desktop app](docs/desktop.md) |
 
 ## Contributing
 

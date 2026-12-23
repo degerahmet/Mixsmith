@@ -7,7 +7,7 @@ import stat
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path, PurePosixPath
 from typing import Any
 from xml.parsers import expat
@@ -87,7 +87,7 @@ def unpack(archive: Path, folder: Path, max_bytes: int) -> dict[str, Path]:
     return files
 
 
-def read_gzip(path: Path, limit: int = MAX_XML_BYTES) -> Iterator[bytes]:
+def read_gzip(path: Path, limit: int = MAX_XML_BYTES) -> Generator[bytes]:
     total = 0
     try:
         with gzip.open(path, "rb") as stream:
@@ -102,7 +102,7 @@ def read_gzip(path: Path, limit: int = MAX_XML_BYTES) -> Iterator[bytes]:
         raise ProjectImportError("The project file is damaged") from exc
 
 
-def read_plain(path: Path, limit: int = MAX_XML_BYTES) -> Iterator[bytes]:
+def read_plain(path: Path, limit: int = MAX_XML_BYTES) -> Generator[bytes]:
     if path.stat().st_size > limit:
         raise ProjectImportError(f"The project file is larger than {limit // (1 << 20)} MB")
     with path.open("rb") as stream:
@@ -110,7 +110,7 @@ def read_plain(path: Path, limit: int = MAX_XML_BYTES) -> Iterator[bytes]:
             yield chunk
 
 
-def parse_xml(chunks: Iterator[bytes]) -> ET.Element:
+def parse_xml(chunks: Generator[bytes]) -> ET.Element:
     """Parse XML that has no document type: no entities, no external references."""
     builder = ET.TreeBuilder()
     parser: Any = expat.ParserCreate()
@@ -144,3 +144,5 @@ def parse_xml(chunks: Iterator[bytes]) -> ET.Element:
         return builder.close()
     except (expat.ExpatError, AssertionError) as exc:
         raise ProjectImportError(f"The project file is not valid XML: {exc}") from exc
+    finally:
+        chunks.close()  # Windows cannot delete a file that is still open.

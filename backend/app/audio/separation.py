@@ -63,8 +63,11 @@ def model_info() -> ModelInfo:
 
 
 def environment_python() -> Path:
-    name = "Scripts/python.exe" if os.name == "nt" else "bin/python"
-    return settings.separator_venv / name
+    if os.name != "nt":
+        return settings.separator_venv / "bin/python"
+    # A virtual environment has Scripts/, and the whole Python of the desktop app does not.
+    whole = settings.separator_venv / "python.exe"
+    return whole if whole.is_file() else settings.separator_venv / "Scripts/python.exe"
 
 
 def setup_command() -> str:
@@ -117,6 +120,8 @@ def _command(source: Path, target: Path) -> list[str]:
         str(source),
         "--output",
         str(target),
+        "--parent",
+        str(os.getpid()),
     ]
 
 

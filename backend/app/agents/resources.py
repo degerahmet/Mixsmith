@@ -14,7 +14,8 @@ audio render compete for the same unified memory. The manager keeps that safe:
 Memory is read with the standard library: on macOS from the kernel's memory-pressure
 level (``kern.memorystatus_vm_pressure_level``), ``vm_stat`` and ``vm.swapusage``, which
 reflect unified memory and swapping better than free RAM; on Linux from
-``/proc/meminfo`` and PSI (``/proc/pressure/memory``). ``psutil`` is used when installed.
+``/proc/meminfo`` and PSI (``/proc/pressure/memory``); on Windows from
+``GlobalMemoryStatusEx``. ``psutil`` is used when installed.
 """
 
 import contextlib
@@ -22,7 +23,6 @@ import logging
 import os
 import platform
 import re
-import resource
 import subprocess
 import sys
 import threading
@@ -76,6 +76,10 @@ def _run(args: list[str]) -> str | None:
 
 
 def _peak_rss_mb() -> float | None:
+    if sys.platform == "win32":
+        return None
+    import resource  # Does not exist on Windows.
+
     try:
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     except (AttributeError, ValueError, OSError):
@@ -156,6 +160,25 @@ def _linux() -> tuple[float | None, float | None, float | None, Pressure]:
     return total, available, swap, pressure
 
 
+def _windows() -> tuple[float | None, float | None, float | None, Pressure]:
+    """Physical memory only. Windows has no pressure level, so it follows from what is free."""
+    if sys.platform != "win32":
+        return None, None, None, "unknown"
+    import ctypes
+
+    class Status(ctypes.Structure):  # MEMORYSTATUSEX
+        _fields_ = (
+            ("size", ctypes.c_ulong),
+            ("load_percent", ctypes.c_ulong),
+            *((f"value_{index}", ctypes.c_ulonglong) for index in range(7)),
+        )
+
+    status = Status(size=ctypes.sizeof(Status))
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return None, None, None, "unknown"
+    return status.value_0 / 2**20, status.value_1 / 2**20, None, "unknown"
+
+
 def system_memory() -> MemoryStatus:
     """Read the machine's memory state. Never raises."""
     system = platform.system()
@@ -165,6 +188,9 @@ def system_memory() -> MemoryStatus:
     elif system == "Linux":
         total, available, swap, pressure = _linux()
         source = "linux"
+    elif system == "Windows":
+        total, available, swap, pressure = _windows()
+        source = "windows"
     else:
         total = available = swap = None
         pressure = "unknown"
