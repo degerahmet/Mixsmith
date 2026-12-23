@@ -5,7 +5,6 @@
  */
 import type { NamedSection, SongStructure } from "../../api/types";
 import { errorMessage } from "../../api/client";
-import { formatTime } from "../../audio/format";
 import { usePlaybackController } from "../../audio/playback";
 import { useAnalyzeStructure, useSaveSections, useStructure } from "../../hooks/useStudio";
 import { EmptyState, ErrorMessage, Loading } from "../Status";
@@ -93,9 +92,6 @@ function SectionRow({
           if (event.key === "Enter") event.currentTarget.blur();
         }}
       />
-      <span className="panel-hint tech">
-        {formatTime(section.end_seconds - section.start_seconds)}
-      </span>
       {index > 0 && (
         <IconButton
           icon="x"

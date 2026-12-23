@@ -1146,7 +1146,7 @@ span.strip-fx {
 
 .song-section {
   display: grid;
-  grid-template-columns: auto minmax(4rem, 1fr) 5rem 2.75rem 1.75rem;
+  grid-template-columns: auto minmax(4rem, 1fr) 6rem 1.75rem;
   gap: var(--space-2);
   align-items: center;
   padding-left: var(--space-1);
