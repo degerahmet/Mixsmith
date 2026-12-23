@@ -7,16 +7,19 @@ offset. The summed bus then goes through the master gain and master chain.
 The mix is always built from time zero, then the requested window is cut out. That way a
 preview of the chorus sounds exactly like the chorus in the full export, even with
 compressors or reverbs on the master that depend on what came before.
+
+Sidechains are resolved first: each track that triggers one is processed once to measure
+its level, whether or not it is audible, and only that level is kept in memory.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-from app.audio import dsp, io
-from app.audio.effects import Effect, apply_chain
+from app.audio import dsp, dynamics, io
+from app.audio.effects import Effect, SidechainEffect, SidechainInput, apply_chain
 from app.audio.types import AudioBuffer, AudioError
 
 Loader = Callable[[Path], tuple[AudioBuffer, int]]
@@ -35,6 +38,8 @@ class MixTrack:
     mute: bool = False
     solo: bool = False
     effects: Sequence[Effect] = field(default_factory=tuple)
+    # What sidechain effects of other tracks call this one (its stored file name).
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -60,18 +65,58 @@ def audible(tracks: Sequence[MixTrack]) -> list[MixTrack]:
     return [track for track in tracks if not track.mute and (track.solo or not soloing)]
 
 
-def prepare_track(
-    track: MixTrack, sample_rate: int, *, tail_seconds: float = 0.0, loader: Loader = io.load
-) -> AudioBuffer:
-    """Decode, resample, run the chain, and apply gain and pan. Returns stereo audio."""
+def _load(track: MixTrack, sample_rate: int, loader: Loader) -> AudioBuffer:
+    """Decode and resample. At most stereo."""
     audio, source_rate = loader(track.path)
     audio = dsp.resample(audio, source_rate, sample_rate)
-    if audio.shape[0] > 2:
-        audio = dsp.to_channels(audio, 2)
+    return dsp.to_channels(audio, 2) if audio.shape[0] > 2 else audio
+
+
+def sidechain_keys(
+    wanted: Sequence[MixTrack],
+    tracks: Sequence[MixTrack],
+    sample_rate: int,
+    *,
+    loader: Loader = io.load,
+) -> dict[str, dynamics.SidechainKey]:
+    """The levels that the sidechain effects of ``wanted`` listen to, taken from ``tracks``.
+
+    A key goes through its own chain without sidechains, so two tracks can duck each other
+    without a loop.
+    """
+    names = {
+        effect.source
+        for track in wanted
+        for effect in track.effects
+        if isinstance(effect, SidechainEffect) and effect.enabled and effect.source
+    }
+    keys = {}
+    for track in tracks:
+        if track.key in names:
+            chain = [e for e in track.effects if not isinstance(e, SidechainEffect)]
+            audio = apply_chain(chain, _load(track, sample_rate, loader), sample_rate)
+            keys[track.key] = dynamics.SidechainKey(
+                peaks=dynamics.held_peaks(audio, sample_rate),
+                offset=round(track.start_offset_seconds * sample_rate),
+            )
+    return keys
+
+
+def prepare_track(
+    track: MixTrack,
+    sample_rate: int,
+    *,
+    tail_seconds: float = 0.0,
+    keys: Mapping[str, dynamics.SidechainKey] | None = None,
+    loader: Loader = io.load,
+) -> AudioBuffer:
+    """Decode, resample, run the chain, and apply gain and pan. Returns stereo audio."""
+    audio = _load(track, sample_rate, loader)
     if tail_seconds > 0:
         tail = np.zeros((audio.shape[0], round(tail_seconds * sample_rate)), dtype=np.float32)
         audio = np.concatenate([audio, tail], axis=1)
-    audio = apply_chain(track.effects, audio, sample_rate)
+    sidechain = SidechainInput(keys or {}, round(track.start_offset_seconds * sample_rate))
+    audio = apply_chain(track.effects, audio, sample_rate, sidechain=sidechain)
     audio = dsp.apply_gain(audio, track.gain_db)
     return dsp.pan(audio, track.pan)
 
@@ -91,10 +136,14 @@ def render(
     rate = options.sample_rate
     playing = audible(tracks)
 
+    keys = sidechain_keys(playing, tracks, rate, loader=loader)
+
     prepared: list[tuple[int, AudioBuffer]] = []
     end = 0
     for track in playing:
-        audio = prepare_track(track, rate, tail_seconds=options.tail_seconds, loader=loader)
+        audio = prepare_track(
+            track, rate, tail_seconds=options.tail_seconds, keys=keys, loader=loader
+        )
         offset = round(track.start_offset_seconds * rate)
         prepared.append((offset, audio))
         end = max(end, offset + audio.shape[1])

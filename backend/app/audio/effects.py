@@ -9,7 +9,8 @@ exact Butterworth designs from SciPy; everything else is NumPy and SciPy. Plugin
 created fresh for every call, so no state leaks between renders and output is repeatable.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -230,6 +231,58 @@ class ChorusEffect(EffectBase):
     width: Mix = Field(default=0.5, description="Difference between left and right, 0 to 1")
 
 
+Threshold = Annotated[float, Field(ge=-60.0, le=0.0)]
+BandRatio = Annotated[float, Field(ge=1.0, le=20.0)]
+BandGain = Annotated[float, Field(ge=-12.0, le=12.0)]
+
+
+class MultibandEffect(EffectBase):
+    """Three-band compressor; see ``dynamics.multiband``."""
+
+    type: Literal["multiband"] = "multiband"
+    low_crossover_hz: float = Field(
+        default=150.0, ge=40.0, le=800.0, description="Border between lows and mids, Hz"
+    )
+    high_crossover_hz: float = Field(
+        default=4_000.0, ge=1_000.0, le=12_000.0, description="Border between mids and highs, Hz"
+    )
+    low_threshold_db: Threshold = Field(default=-24.0, description="Lows: threshold, dBFS")
+    low_ratio: BandRatio = Field(default=2.0, description="Lows: ratio")
+    low_gain_db: BandGain = Field(default=0.0, description="Lows: level after compression, dB")
+    mid_threshold_db: Threshold = Field(default=-24.0, description="Mids: threshold, dBFS")
+    mid_ratio: BandRatio = Field(default=2.0, description="Mids: ratio")
+    mid_gain_db: BandGain = Field(default=0.0, description="Mids: level after compression, dB")
+    high_threshold_db: Threshold = Field(default=-24.0, description="Highs: threshold, dBFS")
+    high_ratio: BandRatio = Field(default=2.0, description="Highs: ratio")
+    high_gain_db: BandGain = Field(default=0.0, description="Highs: level after compression, dB")
+    attack_ms: float = Field(default=20.0, ge=0.5, le=300.0, description="Attack time in ms")
+    release_ms: float = Field(default=150.0, ge=10.0, le=2_000.0, description="Release time in ms")
+
+
+class SidechainEffect(EffectBase):
+    """Ducks a track while another one plays; see ``dynamics.sidechain``.
+
+    The key is the source track after its own chain (without sidechains) and before its
+    fader, so soloing, muting, or balancing the source does not change the ducking. It
+    works on tracks only, and does nothing when the source is not set or was removed.
+    """
+
+    type: Literal["sidechain"] = "sidechain"
+    # A track's stored file name. Unlike its id, it survives restoring an older version.
+    source: str | None = Field(
+        default=None, max_length=255, description="stored_filename of the track that triggers it"
+    )
+    threshold_db: float = Field(
+        default=-30.0, ge=-60.0, le=0.0, description="Peak level of the source to react to, dBFS"
+    )
+    ratio: float = Field(default=4.0, ge=1.0, le=20.0, description="Strength above the threshold")
+    max_reduction_db: float = Field(
+        default=9.0, ge=0.0, le=48.0, description="Never turn down by more than this, dB"
+    )
+    attack_ms: float = Field(default=5.0, ge=0.1, le=200.0, description="Attack time in ms")
+    release_ms: float = Field(default=120.0, ge=5.0, le=2_000.0, description="Release time in ms")
+
+
 Effect = Annotated[
     GainEffect
     | PanEffect
@@ -244,7 +297,9 @@ Effect = Annotated[
     | DeEsserEffect
     | GateEffect
     | DelayEffect
-    | ChorusEffect,
+    | ChorusEffect
+    | MultibandEffect
+    | SidechainEffect,
     Field(discriminator="type"),
 ]
 EffectChain = Annotated[list[Effect], Field(max_length=MAX_CHAIN_LENGTH)]
@@ -261,12 +316,27 @@ def dump_chain(chain: Sequence[Effect]) -> list[dict[str, object]]:
     return [effect.model_dump(mode="json") for effect in chain]
 
 
-def apply_chain(chain: Sequence[Effect], audio: AudioBuffer, sample_rate: int) -> AudioBuffer:
+@dataclass(frozen=True)
+class SidechainInput:
+    """What sidechain effects of one track need to know about the rest of the session."""
+
+    keys: Mapping[str, dynamics.SidechainKey]
+    # Where the track starts on the timeline, in frames.
+    offset: int
+
+
+def apply_chain(
+    chain: Sequence[Effect],
+    audio: AudioBuffer,
+    sample_rate: int,
+    *,
+    sidechain: SidechainInput | None = None,
+) -> AudioBuffer:
     """Run every enabled effect in order. Mono input stays mono unless a pan, a
     ping-pong delay, or a wide chorus makes it stereo."""
     for effect in chain:
         if effect.enabled:
-            audio = apply_effect(effect, audio, sample_rate)
+            audio = apply_effect(effect, audio, sample_rate, sidechain=sidechain)
     return audio
 
 
@@ -291,6 +361,7 @@ def apply_effect(
     sample_rate: int,
     *,
     on_gain: Callable[[FloatArray], None] | None = None,
+    sidechain: SidechainInput | None = None,
 ) -> AudioBuffer:
     """Apply one effect, ignoring its ``enabled`` flag.
 
@@ -388,4 +459,25 @@ def apply_effect(
             return modulation.delay(audio, sample_rate, **_settings(effect))
         case ChorusEffect():
             return modulation.chorus(audio, sample_rate, **_settings(effect))
+        case MultibandEffect():
+            return dynamics.multiband(
+                audio,
+                sample_rate,
+                low=dynamics.Band(effect.low_threshold_db, effect.low_ratio, effect.low_gain_db),
+                mid=dynamics.Band(effect.mid_threshold_db, effect.mid_ratio, effect.mid_gain_db),
+                high=dynamics.Band(
+                    effect.high_threshold_db, effect.high_ratio, effect.high_gain_db
+                ),
+                low_crossover_hz=effect.low_crossover_hz,
+                high_crossover_hz=effect.high_crossover_hz,
+                attack_ms=effect.attack_ms,
+                release_ms=effect.release_ms,
+            )
+        case SidechainEffect():
+            key = sidechain.keys.get(effect.source or "") if sidechain is not None else None
+            if sidechain is None or key is None:
+                return audio
+            settings = _settings(effect)
+            del settings["source"]
+            return dynamics.sidechain(audio, sample_rate, key, offset=sidechain.offset, **settings)
     raise TypeError(f"Unknown effect {effect!r}")  # pragma: no cover

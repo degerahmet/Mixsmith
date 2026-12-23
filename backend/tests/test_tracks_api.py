@@ -59,6 +59,15 @@ def import_stems(
     return tracks
 
 
+def test_sidechain_is_for_tracks_only(client: TestClient, project: dict[str, Any]) -> None:
+    session_id = project["sessions"][0]["id"]
+    refused = client.put(
+        f"/api/projects/{project['id']}/sessions/{session_id}/master",
+        json={"effects": [{"type": "sidechain"}]},
+    )
+    assert refused.status_code == 422
+
+
 def test_import_multiple_stems(client: TestClient, project: dict[str, Any], tmp_path: Path) -> None:
     kick = audio_bytes(tmp_path, "kick.wav", sine(60.0, 2.0))
     response = upload(

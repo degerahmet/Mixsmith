@@ -1,4 +1,4 @@
-"""De-esser, gate, delay, and chorus on signals with known answers."""
+"""Dynamics and time effects written here, on signals with known answers."""
 
 from pathlib import Path
 
@@ -10,10 +10,14 @@ from app.audio.effects import (
     DeEsserEffect,
     DelayEffect,
     Effect,
+    GainEffect,
     GateEffect,
+    MultibandEffect,
+    SidechainEffect,
     apply_effect,
 )
 from app.audio.mixer import MasterBus, MixTrack, RenderOptions, render
+from app.audio.types import AudioBuffer
 from tests.audio_signals import SR, concat, impulse, level_db, noise, rms_db, silence, sine
 
 NEW: list[Effect] = [
@@ -22,6 +26,8 @@ NEW: list[Effect] = [
     DelayEffect(),
     DelayEffect(ping_pong=True),
     ChorusEffect(),
+    MultibandEffect(low_threshold_db=-40, high_gain_db=3),
+    SidechainEffect(),
 ]
 
 
@@ -143,3 +149,103 @@ def test_echoes_ring_into_the_render_tail() -> None:
     options = RenderOptions(sample_rate=SR, tail_seconds=1.0)
     out = render([track], MasterBus(), options, loader=lambda _: (source, SR))
     assert level_db(out[:, round(0.7 * SR) :]) > -60
+
+
+# Multiband
+
+
+def test_multiband_is_transparent_until_a_band_acts() -> None:
+    audio = noise(1.0, amplitude=0.05, channels=2)
+    idle = MultibandEffect(low_threshold_db=0, mid_threshold_db=0, high_threshold_db=0)
+    np.testing.assert_allclose(apply_effect(idle, audio, SR), audio, atol=1e-6)
+
+
+@pytest.mark.parametrize(("hz", "band"), [(50, "low"), (800, "mid"), (12_000, "high")])
+def test_multiband_level_moves_its_band_only(hz: float, band: str) -> None:
+    quiet = {f"{name}_threshold_db": 0 for name in ("low", "mid", "high")}
+    steady = slice(SR // 4, 3 * SR // 4)
+    for name in ("low", "mid", "high"):
+        effect = MultibandEffect.model_validate({**quiet, f"{name}_gain_db": -6})
+        tone = sine(hz, 1.0, amplitude=0.25)
+        change = rms_db(apply_effect(effect, tone, SR)[:, steady]) - rms_db(tone[:, steady])
+        assert change == pytest.approx(-6.0 if name == band else 0.0, abs=0.5)
+
+
+def test_multiband_compresses_the_loud_band() -> None:
+    effect = MultibandEffect(low_threshold_db=-30, low_ratio=10, mid_threshold_db=0)
+    kick, voice = sine(50, 1.0, amplitude=0.5), sine(800, 1.0, amplitude=0.1)
+    change = apply_effect(effect, kick + voice, SR) - (kick + voice)
+    spectrum = np.abs(np.fft.rfft(change[0, SR // 4 : 3 * SR // 4]))
+    assert spectrum[25] > 50 * spectrum[400]
+
+
+# Sidechain
+
+DUCK = SidechainEffect(
+    source="kick", threshold_db=-30, ratio=20, max_reduction_db=12, attack_ms=1, release_ms=20
+)
+
+
+def ducked(
+    kick: MixTrack | None = None, *, bass_offset: float = 0.0, effect: Effect = DUCK
+) -> AudioBuffer:
+    """A steady bass under one kick hit from 0.5 to 0.6 s, bass only."""
+    kick = kick or MixTrack(path=Path("kick.wav"), key="kick", mute=True)
+    bass = MixTrack(
+        path=Path("bass.wav"), key="bass", effects=(effect,), start_offset_seconds=bass_offset
+    )
+    files = {
+        "kick.wav": concat(silence(0.5), sine(60, 0.1, amplitude=0.8), silence(0.9)),
+        "bass.wav": sine(100, 1.5, amplitude=0.4),
+    }
+    return render(
+        [bass, kick],
+        MasterBus(),
+        RenderOptions(sample_rate=SR),
+        loader=lambda path: (files[path.name], SR),
+    )
+
+
+def between(audio: AudioBuffer, start: float, stop: float) -> float:
+    return rms_db(audio[:, round(start * SR) : round(stop * SR)])
+
+
+@pytest.mark.parametrize("bass_offset", [0.0, 0.2, -0.2])
+def test_sidechain_ducks_in_time_with_the_source(bass_offset: float) -> None:
+    out = ducked(bass_offset=bass_offset)
+    before = between(out, 0.3, 0.48)
+    assert between(out, 0.52, 0.59) - before == pytest.approx(-12.0, abs=0.5)
+    assert between(out, 0.9, 1.2) - before == pytest.approx(0.0, abs=0.1)
+
+
+def test_sidechain_ignores_the_fader_and_solo_of_the_source() -> None:
+    plain = ducked()
+    quiet = ducked(MixTrack(path=Path("kick.wav"), key="kick", mute=True, gain_db=-40))
+    np.testing.assert_array_equal(plain, quiet)
+
+
+def test_sidechain_follows_the_chain_of_the_source() -> None:
+    silent = MixTrack(
+        path=Path("kick.wav"), key="kick", mute=True, effects=(GainEffect(gain_db=-60),)
+    )
+    out = ducked(silent)
+    assert between(out, 0.52, 0.59) == pytest.approx(between(out, 0.3, 0.48), abs=0.1)
+
+
+def test_sidechain_without_a_source_does_nothing() -> None:
+    for effect in (SidechainEffect(), SidechainEffect(source="gone")):
+        out = ducked(effect=effect)
+        assert between(out, 0.52, 0.59) == pytest.approx(between(out, 0.3, 0.48), abs=0.1)
+
+
+def test_two_tracks_can_duck_each_other() -> None:
+    def track(name: str, other: str) -> MixTrack:
+        return MixTrack(path=Path(name), key=name, effects=(SidechainEffect(source=other),))
+
+    out = render(
+        [track("a", "b"), track("b", "a")],
+        MasterBus(),
+        RenderOptions(sample_rate=SR),
+        loader=lambda _: (sine(100, 0.5), SR),
+    )
+    assert np.isfinite(out).all()

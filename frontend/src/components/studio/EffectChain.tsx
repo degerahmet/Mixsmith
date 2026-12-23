@@ -13,6 +13,7 @@ import { type CSSProperties, type ReactNode, useId, useState } from "react";
 
 import type { EQBand, Effect, EffectInput } from "../../api/types";
 import { collapse, spring } from "../../design/motion";
+import { SelectField } from "../FormField";
 import { EmptyState } from "../Status";
 import { Button, IconButton } from "../ui/Button";
 import { Switch } from "../ui/Controls";
@@ -36,6 +37,7 @@ import {
   type ParamSpec,
   readNumber,
   SLOPES,
+  TRACK_ONLY,
 } from "./effects/specs";
 
 interface EffectChainProps {
@@ -44,6 +46,14 @@ interface EffectChainProps {
   onChange: (effects: (Effect | EffectInput)[]) => void;
   disabled?: boolean;
   style?: CSSProperties;
+  /** Tracks a sidechain can listen to. Without them, track-only effects are not offered. */
+  sources?: SidechainSource[];
+}
+
+export interface SidechainSource {
+  /** The track's stored file name. */
+  value: string;
+  label: string;
 }
 
 interface Entry {
@@ -68,6 +78,7 @@ export function EffectChain({
   onChange,
   disabled = false,
   style,
+  sources,
 }: EffectChainProps) {
   const [entries, setEntries] = useState<Entry[]>(() => syncEntries([], effects));
   const [seen, setSeen] = useState(effects);
@@ -103,7 +114,7 @@ export function EffectChain({
       }
     >
       <MenuLabel>Add to the end of the chain</MenuLabel>
-      {EFFECT_ORDER.map((type) => (
+      {EFFECT_ORDER.filter((type) => sources || !TRACK_ONLY.includes(type)).map((type) => (
         <MenuItem
           key={type}
           icon={META[type].icon}
@@ -159,6 +170,7 @@ export function EffectChain({
                   position={index + 1}
                   count={entries.length}
                   disabled={disabled}
+                  sources={sources}
                   onCommit={(effect) => replace(index, effect)}
                   onRemove={() => commit(entries.filter((_, i) => i !== index))}
                   onMove={(by) => move(index, by)}
@@ -187,6 +199,7 @@ interface EffectCardProps {
   onReset?: () => void;
   /** Extra text under the header, for example why the effect is there. */
   note?: ReactNode;
+  sources?: SidechainSource[];
 }
 
 export function EffectCard({
@@ -201,6 +214,7 @@ export function EffectCard({
   canMoveDown = position < count,
   onReset,
   note,
+  sources = [],
 }: EffectCardProps) {
   const meta = META[effect.type];
   const advancedId = useId();
@@ -308,6 +322,23 @@ export function EffectCard({
           />
           <span className="fx-field-unit">dB/oct</span>
         </div>
+      )}
+
+      {effect.type === "sidechain" && (
+        <SelectField
+          label="Listen to"
+          hint="Turns this track down while that one plays. Heard in renders."
+          value={effect.source ?? ""}
+          disabled={disabled}
+          options={[
+            { value: "", label: "Choose a track" },
+            ...sources,
+            ...(effect.source && !sources.some((s) => s.value === effect.source)
+              ? [{ value: effect.source, label: "A track that was removed" }]
+              : []),
+          ]}
+          onChange={(event) => onCommit({ ...effect, source: event.target.value || null })}
+        />
       )}
 
       {effect.type === "stereo_width" && (

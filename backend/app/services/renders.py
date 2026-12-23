@@ -289,6 +289,7 @@ def build_mix(
                 mute=item["mute"],
                 solo=item["solo"],
                 effects=tuple(parse_chain(item["effects"])),
+                key=item["stored_filename"],
             )
         )
     master = mixer.MasterBus(

@@ -58,8 +58,9 @@ MIXING = re.compile(
     r"\b(mix|balance|eq|equali[sz]\w*|compress\w*|pan\w*|gain|volume|level|louder|quieter|"
     r"reverb|high[- ]?pass|low[- ]?pass|hpf|lpf|filter|clarity|clear\w*|muddy|harsh|punch\w*|"
     r"warm\w*|bright\w*|presence|de-?ess\w*|sibilan\w*|gate|gated|gating|delay|echo\w*|"
-    r"chorus effect|thicken\w*|sidechain|cut|boost|reduce|fix|resolve|improve|"
-    r"glue|tighten|tidy|clean\w*|space|depth|widen|wider|mute|solo|sit|low end|sits?)\b"
+    r"chorus effect|thicken\w*|side-?chain\w*|duck\w*|multi-?band|"
+    r"cut|boost|reduce|fix|resolve|improve|glue|tighten|tidy|clean\w*|space|depth|"
+    r"widen|wider|mute|solo|sit|low end|sits?)\b"
 )
 MASTERING = re.compile(
     r"\b(master|mastering|limit\w*|ceiling|streaming|loudness target|spotify|apple music|"

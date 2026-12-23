@@ -232,6 +232,8 @@ def test_rare_effects_are_offered_when_the_words_ask_for_them(facts: SessionFact
         ("Vokale yankı ekle", "apply_delay"),
         ("Add a chorus to the bass", "apply_chorus"),
         ("Make the mix wider", "apply_stereo_width"),
+        ("Duck the bass under the kick", "apply_sidechain"),
+        ("Add multiband compression to the bass", "apply_multiband"),
     ):
         offered = tools_for(message, facts)
         assert tool in offered, message
@@ -425,6 +427,24 @@ def test_toolbox_limits_the_new_effects(studio: dict[str, Any]) -> None:
     assert added["ok"], added
     change = {"track_id": vocals, "index": added["result"]["index"], "changes": {"wet_level": 0.9}}
     assert box.call("update_effect", change)["error"]["code"] == "unsafe_value"
+
+
+def test_sidechain_tool_names_its_source_and_stays_on_tracks(studio: dict[str, Any]) -> None:
+    box = Toolbox(
+        REGISTRY, TestingSession, project_id=studio["id"], session_id=studio["session_id"]
+    )
+    names = list(studio["tracks"])
+    one, two = (studio["tracks"][name] for name in names[:2])
+    added = box.call("apply_sidechain", {"track_id": one["id"], "source_track_id": two["id"]})
+    assert added["ok"], added
+    assert added["result"]["effect"]["source"] == two["stored_filename"]
+    itself = box.call("apply_sidechain", {"track_id": one["id"], "source_track_id": one["id"]})
+    assert not itself["ok"]
+    change = {"track_id": one["id"], "index": added["result"]["index"]}
+    unknown = box.call("update_effect", {**change, "changes": {"source": "nope.wav"}})
+    assert not unknown["ok"]
+    deep = box.call("update_effect", {**change, "changes": {"max_reduction_db": 40}})
+    assert deep["error"]["code"] == "unsafe_value"
 
 
 def test_toolbox_stops_repeated_failures_and_counts_calls(toolbox: Toolbox) -> None:
