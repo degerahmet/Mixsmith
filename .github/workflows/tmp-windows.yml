@@ -2,34 +2,21 @@ name: Temporary Windows probe
 on: { push: { branches: [claude/project-thread-qbfq9k] } }
 permissions: { contents: read }
 jobs:
-  tests:
-    runs-on: windows-2025
-    timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { half: [0] } }
-    defaults: { run: { shell: bash, working-directory: backend } }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements-dev.lock }
-      - run: pip install -q --require-hashes -r requirements-dev.lock
-      - run: python -m mypy app || true
-      - run: python -m pytest -q --tb=short tests/test_process.py tests/test_desktop.py tests/test_imports.py tests/test_mastering_api.py tests/test_renders_api.py tests/test_agent_api.py || true
   probe:
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 25
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
-        with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements-dev.lock }
-      - run: cd backend && pip install -q --require-hashes -r requirements-dev.lock
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: python -m pip install -q uv py-spy && python desktop/build.py --folder-only > build.log 2>&1 || tail -40 build.log
       - run: |
-          mkdir -p frontend/dist/assets && echo '<div id="root"><script type="module" src="/assets/a.js"></script>' > frontend/dist/index.html && echo 1 > frontend/dist/assets/a.js
           export DATA_DIR="$RUNNER_TEMP/d"; mkdir -p "$DATA_DIR"
-          sed -i 's/^START_SECONDS = .*/START_SECONDS = 60/' desktop/check.py
-          (cd backend && pythonw -X faulthandler -m app.desktop) &
-          python desktop/check.py --data "$DATA_DIR" || true
-          cat "$DATA_DIR/desktop.port" || true
-          curl -m 5 -v http://127.0.0.1:8420/health || true
-          pip install -q py-spy; py-spy dump --pid $(tasklist //FI "IMAGENAME eq pythonw.exe" //FO CSV //NH | head -1 | cut -d'"' -f4) || true
+          sed -i 's/^JOB_SECONDS = .*/JOB_SECONDS = 240/' desktop/check.py
+          build/desktop/Mixsmith/python/pythonw.exe -I -m app.desktop &
+          time python desktop/check.py --data "$DATA_DIR" --vocals || true
+          for p in $(tasklist //FI "IMAGENAME eq python.exe" //FO CSV //NH | cut -d'"' -f4); do py-spy dump --pid $p || true; done
           cat "$DATA_DIR/logs/mixsmith.log"

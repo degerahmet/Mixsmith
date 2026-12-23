@@ -120,6 +120,8 @@ def _command(source: Path, target: Path) -> list[str]:
         str(source),
         "--output",
         str(target),
+        "--parent",
+        str(os.getpid()),
     ]
 
 
