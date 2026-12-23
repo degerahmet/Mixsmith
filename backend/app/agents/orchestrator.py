@@ -289,6 +289,10 @@ class AgentOrchestrator:
     def refresh(self, db: Session, row: AgentExecution) -> AgentExecution:
         """Mark the execution interrupted if its worker is gone (after a restart)."""
         if repository.worker_gone(row, self._is_active):
+            # It may have ended after the row was read, so look at the row once more.
+            db.refresh(row)
+            if not repository.worker_gone(row, self._is_active):
+                return row
             row = repository.mark_interrupted(db, row)
             self.events.emit(
                 row.id,
