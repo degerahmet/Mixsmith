@@ -47,7 +47,8 @@ def select_tools(
     if intent.may_change:
         wanted.sort(key=lambda name: name not in registry.names() or not _changes(registry, name))
     if intent.may_export:
-        wanted.insert(0, "export_audio")
+        # Exports lead, or the tool limit could cut the one the user asked for.
+        wanted = ["export_audio", *(n for n in wanted if n in OUTPUT_TOOLS), *wanted]
     ordered: list[str] = []
     for name in [*READ_BASICS, *wanted]:
         if name in ordered or name in NEVER or name not in registry.names():
