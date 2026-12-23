@@ -173,6 +173,23 @@ calling to "Off" does the same for any model.
 length. What goes into it is decided by the [context manager](context-management.md). During
 the tool loop, older tool results are shortened first.
 
+## Token usage
+
+The assistant shows the tokens of each reply and of the open conversation. Every number comes
+from the provider; Mixsmith never estimates one, and shows nothing when none was reported.
+
+| Provider | Source | When |
+| --- | --- | --- |
+| Ollama | `prompt_eval_count` and `eval_count`, added up over the tool rounds of a reply | After each round |
+| Codex | `usage` of `turn.completed` (input includes cached input) | When the reply is done |
+
+- Codex 0.162.1 reports the total of the **whole thread**, because `exec resume` starts from
+  the saved count. `AgentConversation.session_usage` keeps the last total, and a reply gets
+  the difference. If the earlier total is unknown, that reply shows no count.
+- Codex reports nothing for a stopped or failed turn. Those tokens are part of the next
+  reply's difference, so the conversation total still includes them.
+- Input is counted for every model call, so it grows faster than the conversation does.
+
 ## API
 
 | Method and path | Purpose |

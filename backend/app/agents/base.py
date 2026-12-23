@@ -164,14 +164,30 @@ class ErrorEvent(BaseModel):
 
 
 class Usage(BaseModel):
+    """Tokens as the provider counted them; None when it reported no count."""
+
     input_tokens: int | None = None
     output_tokens: int | None = None
+
+
+def add_counts(total: int | None, count: int | None) -> int | None:
+    """Add two counts where None is "not reported", which is not zero."""
+    return total if count is None else (total or 0) + count
+
+
+class UsageUpdate(BaseModel):
+    """Tokens this turn used so far, for providers that report them before the end."""
+
+    type: Literal["usage"] = "usage"
+    usage: Usage
 
 
 class Done(BaseModel):
     type: Literal["done"] = "done"
     status: Literal["completed", "cancelled", "failed"]
     usage: Usage | None = None
+    # ``usage`` counts the whole provider session, earlier turns included.
+    usage_is_session_total: bool = False
 
 
 AgentEvent = Annotated[
@@ -181,6 +197,7 @@ AgentEvent = Annotated[
     | ToolCallStarted
     | ToolCallFinished
     | Notice
+    | UsageUpdate
     | ErrorEvent
     | Done,
     Field(discriminator="type"),

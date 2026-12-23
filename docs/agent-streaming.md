@@ -26,8 +26,9 @@ data: {"run_id": "...", "seq": 7, "type": "tool.started", "data": {...}, "create
 | `tool.started`, `tool.completed`, `tool.failed` | call id, name, arguments or summary, error code |
 | `render.started`, `render.progress`, `render.completed` | render id, `side` (before or after), elapsed seconds |
 | `evaluation.completed`, `preview.ready` | checks, the preview |
+| `usage.updated` | tokens of the run so far (Ollama, after each model answer) |
 | `preference.proposed`, `notice` | text |
-| `run.completed`, `run.cancelled`, `run.failed` | final state, number of changes, error. Always last |
+| `run.completed`, `run.cancelled`, `run.failed` | final state, number of changes, token usage, error. Always last |
 
 Render progress is elapsed time, because the audio engine reports no percentage.
 

@@ -78,6 +78,7 @@ NOISE = {
     "state.changed",
     "skill.selected",
     "context.ready",
+    "usage.updated",
     "render.progress",
 }
 

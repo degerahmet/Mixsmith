@@ -134,6 +134,10 @@ test("the assistant changes one thing, and the user listens, undoes, and keeps",
   const review = page.getByRole("region", { name: "Changes to review" });
   await expect(review.getByRole("button", { name: "Keep" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Please listen to both versions")).toBeVisible();
+  // Two model answers of 1000 and 20 tokens each, as the server reported them.
+  const tokens = "2,040 tokens (2,000 in, 40 out)";
+  await expect(page.getByText(tokens, { exact: true })).toBeVisible();
+  await expect(page.getByText(`Conversation: ${tokens}`)).toBeVisible();
   expect(await gain()).toBe(-3);
 
   const listen = review.getByRole("group", { name: "Listen before and after" });
