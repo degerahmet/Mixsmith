@@ -62,8 +62,7 @@ skills are common starting points, not measured optimums.
 
 ## Not available
 
-There is no de-esser, gate, delay, dynamic EQ, or pitch correction, and no tool that
-widens a track of a mix. Skills must not promise them. The assistant should say so and suggest what the existing effects can do.
+There is no dynamic EQ and no pitch correction. Skills must not promise them. The assistant should say so and suggest what the existing effects can do.
 
 ## Loudness figures in `delivery-check`
 

@@ -29,6 +29,10 @@ const STAGE_OF: Record<EffectType, StageName> = {
   reverb: "tonal_enhancement",
   stereo_width: "stereo",
   pan: "stereo",
+  deesser: "dynamics",
+  gate: "dynamics",
+  delay: "tonal_enhancement",
+  chorus: "tonal_enhancement",
 };
 
 const HAND_ADDED = "Added by hand.";

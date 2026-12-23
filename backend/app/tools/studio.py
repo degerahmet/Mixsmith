@@ -17,14 +17,19 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.audio import analysis
 from app.audio.effects import (
+    ChorusEffect,
     CompressorEffect,
+    DeEsserEffect,
+    DelayEffect,
     Effect,
+    GateEffect,
     HighPassEffect,
     LimiterEffect,
     LowPassEffect,
     ParametricEQEffect,
     ReverbEffect,
     SaturationEffect,
+    StereoWidthEffect,
     parse_chain,
 )
 from app.audio.io import AudioFormat, WriteFormat
@@ -704,6 +709,41 @@ def build_registry() -> ToolRegistry:
             m.ApplySaturationInput,
             SaturationEffect,
             "soft saturation (adds harmonics and rounds peaks)",
+        ),
+        (
+            "apply_stereo_width",
+            "Apply stereo width",
+            m.ApplyStereoWidthInput,
+            StereoWidthEffect,
+            "a stereo width control (stereo tracks only; a mono track stays mono)",
+        ),
+        (
+            "apply_deesser",
+            "Apply de-esser",
+            m.ApplyDeEsserInput,
+            DeEsserEffect,
+            "a de-esser (turns the high band down only while it is loud)",
+        ),
+        (
+            "apply_gate",
+            "Apply gate",
+            m.ApplyGateInput,
+            GateEffect,
+            "a gate (turns the track down while it is quiet, against bleed and noise)",
+        ),
+        (
+            "apply_delay",
+            "Apply delay",
+            m.ApplyDelayInput,
+            DelayEffect,
+            "a delay (echoes with feedback)",
+        ),
+        (
+            "apply_chorus",
+            "Apply chorus",
+            m.ApplyChorusInput,
+            ChorusEffect,
+            "a chorus (thickens and spreads the sound)",
         ),
     )
     for name, title, effect_input, effect, what in effect_inputs:

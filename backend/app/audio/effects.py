@@ -5,18 +5,18 @@ through JSON (the database, project files, the REST API, and later MCP tools) an
 validated on the way in. ``apply_chain`` runs a chain in order on a buffer.
 
 Pedalboard (Spotify) supplies the EQ, compressor, reverb, and saturation. Filters are
-exact Butterworth designs from SciPy; gain, pan, and the limiter are NumPy. Plugins are
+exact Butterworth designs from SciPy; everything else is NumPy and SciPy. Plugins are
 created fresh for every call, so no state leaks between renders and output is repeatable.
 """
 
 from collections.abc import Callable, Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import numpy as np
 import pedalboard
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from app.audio import dsp
+from app.audio import dsp, dynamics, modulation
 from app.audio.types import AudioBuffer, FloatArray, as_buffer, db_to_gain
 
 MAX_CHAIN_LENGTH = 32
@@ -155,6 +155,81 @@ class StereoWidthEffect(EffectBase):
     )
 
 
+class DeEsserEffect(EffectBase):
+    """Turns down the high band only while it is loud; see ``dynamics.deess``."""
+
+    type: Literal["deesser"] = "deesser"
+    frequency_hz: float = Field(
+        default=5_500.0, ge=2_000.0, le=12_000.0, description="Works on everything above this, Hz"
+    )
+    threshold_db: float = Field(
+        default=-30.0, ge=-80.0, le=0.0, description="Peak level of the high band to react to, dBFS"
+    )
+    ratio: float = Field(default=4.0, ge=1.0, le=20.0, description="Strength above the threshold")
+    max_reduction_db: float = Field(
+        default=8.0, ge=0.0, le=24.0, description="Never turn the band down by more than this, dB"
+    )
+    attack_ms: float = Field(default=1.0, ge=0.1, le=50.0, description="Attack time in ms")
+    release_ms: float = Field(default=60.0, ge=5.0, le=500.0, description="Release time in ms")
+
+
+class GateEffect(EffectBase):
+    """Turns the signal down while it is quiet; see ``dynamics.gate``."""
+
+    type: Literal["gate"] = "gate"
+    threshold_db: float = Field(
+        default=-45.0, ge=-90.0, le=0.0, description="Opens at this peak level, dBFS"
+    )
+    hysteresis_db: float = Field(
+        default=6.0, ge=0.0, le=24.0, description="Closes this far below the threshold, dB"
+    )
+    reduction_db: float = Field(
+        default=24.0, ge=0.0, le=90.0, description="How far to turn down while closed, dB"
+    )
+    attack_ms: float = Field(default=2.0, ge=0.1, le=100.0, description="Opening time in ms")
+    hold_ms: float = Field(
+        default=60.0, ge=0.0, le=1_000.0, description="Stays open this long after the sound, ms"
+    )
+    release_ms: float = Field(default=120.0, ge=5.0, le=2_000.0, description="Closing time in ms")
+
+
+class DelayEffect(EffectBase):
+    """Echoes with filtered feedback; see ``modulation.delay``."""
+
+    type: Literal["delay"] = "delay"
+    time_ms: float = Field(
+        default=375.0,
+        ge=10.0,
+        le=2_000.0,
+        description="Time between echoes in ms; a quarter note is 60000 / BPM",
+    )
+    feedback: float = Field(
+        default=0.3, ge=0.0, le=0.9, description="Level of each repeat against the one before"
+    )
+    wet_level: Mix = Field(default=0.25, description="Echo level, 0 to 1; dry is unchanged")
+    low_cut_hz: float = Field(
+        default=150.0, ge=20.0, le=2_000.0, description="Remove lows from the echoes below this, Hz"
+    )
+    high_cut_hz: float = Field(
+        default=6_000.0,
+        ge=500.0,
+        le=20_000.0,
+        description="Remove highs from the echoes above this, Hz",
+    )
+    ping_pong: bool = Field(default=False, description="Alternate the echoes left and right")
+
+
+class ChorusEffect(EffectBase):
+    """A drifting copy that thickens the sound; see ``modulation.chorus``."""
+
+    type: Literal["chorus"] = "chorus"
+    rate_hz: float = Field(default=0.8, ge=0.05, le=8.0, description="Speed of the drift, Hz")
+    depth_ms: float = Field(default=2.0, ge=0.0, le=10.0, description="Amount of drift in ms")
+    delay_ms: float = Field(default=12.0, ge=1.0, le=40.0, description="Delay of the copy in ms")
+    mix: Mix = Field(default=0.35, description="0 dry, 1 only the copy")
+    width: Mix = Field(default=0.5, description="Difference between left and right, 0 to 1")
+
+
 Effect = Annotated[
     GainEffect
     | PanEffect
@@ -165,7 +240,11 @@ Effect = Annotated[
     | LimiterEffect
     | ReverbEffect
     | SaturationEffect
-    | StereoWidthEffect,
+    | StereoWidthEffect
+    | DeEsserEffect
+    | GateEffect
+    | DelayEffect
+    | ChorusEffect,
     Field(discriminator="type"),
 ]
 EffectChain = Annotated[list[Effect], Field(max_length=MAX_CHAIN_LENGTH)]
@@ -183,7 +262,8 @@ def dump_chain(chain: Sequence[Effect]) -> list[dict[str, object]]:
 
 
 def apply_chain(chain: Sequence[Effect], audio: AudioBuffer, sample_rate: int) -> AudioBuffer:
-    """Run every enabled effect in order. Mono input stays mono unless a pan makes it stereo."""
+    """Run every enabled effect in order. Mono input stays mono unless a pan, a
+    ping-pong delay, or a wide chorus makes it stereo."""
     for effect in chain:
         if effect.enabled:
             audio = apply_effect(effect, audio, sample_rate)
@@ -198,6 +278,11 @@ def _blend(dry: AudioBuffer, wet: AudioBuffer, mix: float) -> AudioBuffer:
     if mix >= 1.0:
         return wet
     return as_buffer(dry * np.float32(1.0 - mix) + wet * np.float32(mix))
+
+
+def _settings(effect: EffectBase) -> dict[str, Any]:
+    """The settings of an effect whose DSP function takes them under the same names."""
+    return effect.model_dump(exclude={"type", "enabled"})
 
 
 def apply_effect(
@@ -295,4 +380,12 @@ def apply_effect(
             return dsp.stereo_width(
                 audio, sample_rate, width=effect.width, mono_below_hz=effect.mono_below_hz
             )
+        case DeEsserEffect():
+            return dynamics.deess(audio, sample_rate, **_settings(effect))
+        case GateEffect():
+            return dynamics.gate(audio, sample_rate, **_settings(effect))
+        case DelayEffect():
+            return modulation.delay(audio, sample_rate, **_settings(effect))
+        case ChorusEffect():
+            return modulation.chorus(audio, sample_rate, **_settings(effect))
     raise TypeError(f"Unknown effect {effect!r}")  # pragma: no cover

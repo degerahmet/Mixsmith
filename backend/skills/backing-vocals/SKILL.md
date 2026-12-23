@@ -1,7 +1,7 @@
 ---
 name: backing-vocals
 description: Blend backing vocals, harmonies, doubles, and ad-libs behind the lead with level, pan, filters, and space. Use when the user names backing vocals or harmonies.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_highpass apply_eq apply_compression apply_lowpass apply_reverb update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_highpass apply_eq apply_compression apply_lowpass apply_reverb apply_deesser apply_delay apply_chorus update_effect remove_effect render_preview
 metadata:
   title: Backing vocals
   version: "1"
@@ -40,7 +40,8 @@ Which track is the lead and which are backing, their levels, pan, chains, and ma
 - High-pass: 120 to 250 Hz.
 - EQ: 1 to 5 dB cuts.
 - Compression: ratio 3 to 6, 3 to 8 dB of gain reduction.
-- Reverb wet level: 0.1 to 0.3.
+- De-esser: 3 to 8 dB at most; more than on the lead is normal.
+- Chorus: mix 0.1 to 0.3 for a wider blend. Reverb wet level: 0.1 to 0.3.
 
 ## Common mistakes
 

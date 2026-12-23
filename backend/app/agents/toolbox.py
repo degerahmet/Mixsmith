@@ -79,6 +79,11 @@ EFFECT_TOOL = {
     "limiter": "apply_limiter",
     "reverb": "apply_reverb",
     "saturation": "apply_saturation",
+    "stereo_width": "apply_stereo_width",
+    "deesser": "apply_deesser",
+    "gate": "apply_gate",
+    "delay": "apply_delay",
+    "chorus": "apply_chorus",
 }
 
 

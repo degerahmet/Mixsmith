@@ -37,7 +37,7 @@ Codex CLI is not available inside the container. Ollama on your machine is.
 
 **Import.** Stereo mixes, stems (also as a ZIP), and projects from REAPER, DAWproject, and Ableton Live. A report shows what is kept, changed, and lost before anything is created. Plugins, sends, and automation are not carried over. See [importing](docs/importing.md).
 
-**Mix.** A multitrack studio with resizable panels, live gain, pan, mute, solo, and real meters. Effect chains per track and on the master: filters, parametric EQ, compressor, true-peak limiter, reverb, saturation, and stereo width. Effects are heard in renders.
+**Mix.** A multitrack studio with resizable panels, live gain, pan, mute, solo, and real meters. Effect chains per track and on the master: filters, parametric EQ, compressor, de-esser, gate, true-peak limiter, saturation, reverb, delay, chorus, and stereo width. Effects are heard in renders.
 
 **Measure.** Loudness (LUFS), loudness range, sample and true peak, dynamics, spectrum, clipping, stereo correlation, and masking between tracks.
 
@@ -65,7 +65,7 @@ A skill is a [text file](backend/skills) with a workflow, safe ranges, and commo
 | `guitar-processing` | Mud, fizz, doubles, room for the vocal | "Make the guitar warmer" |
 | `keys-synths` | Piano, organ, pads, synths | "Make the pads sit behind the vocal" |
 | `stereo-depth` | Left to right, front to back, mono compatibility | "Give the mix more depth" |
-| `vocal-processing` | Clarity, harshness, level of the lead vocal | "Make the vocals clearer" |
+| `vocal-processing` | Clarity, harshness, sibilance, level of the lead vocal | "Make the vocals clearer" |
 | `backing-vocals` | Harmonies, doubles, ad-libs behind the lead | "Tuck the backing vocals in, turn them down" |
 | `arrangement-analysis` | Which parts fight for the same frequencies | "What is masking my vocal?" |
 | `mastering-engineer` | Profiles, chain, loudness target, true peak | "Master this for streaming" |
@@ -87,7 +87,7 @@ These are enforced by code, not only by instructions to the model.
 | One project | The assistant reaches the open project only. It has no shell and no free file access. |
 | You decide | After a change to the mix, Mixsmith renders and measures before and after. You keep or undo. If two tracks fit a name, it asks first. |
 | Technical checks | New clipping, true peak over the project's ceiling, unexpected loudness change, lost dynamics, and mono problems are reported. The model gets at most 2 tries to correct them (3 on the `performance` profile). |
-| Safe ranges | EQ within ±12 dB per band, compressor ratio up to 20, limiter drive up to 12 dB, reverb level up to 0.6, saturation drive up to 18 dB. Faders between -60 and +12 dB, at most 12 dB per move. Mastering ranges are tighter. You can still set any value by hand. |
+| Safe ranges | EQ within ±12 dB per band, compressor ratio up to 20, limiter drive up to 12 dB, reverb and delay level up to 0.6, delay feedback up to 0.7, saturation drive up to 18 dB, de-esser cut up to 12 dB. Faders between -60 and +12 dB, at most 12 dB per move. Mastering ranges are tighter. You can still set any value by hand. |
 | Limits | At most 16 tools and 12 tool calls per message by default, plus a time limit. Repeated failing calls and duplicate effects are refused. |
 | No overwriting your edits | A change based on an old version of the session is refused, also when you edit while the assistant works. |
 | Text is not a command | Track and file names are marked as labels. They cannot add tools, reach another project, or raise a limit. |

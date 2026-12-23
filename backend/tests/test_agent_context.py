@@ -221,6 +221,28 @@ def test_tools_fit_the_request(facts: SessionFacts) -> None:
     assert "analyze_reference" not in tools_for("Compare it with my reference", facts)
 
 
+def test_rare_effects_are_offered_when_the_words_ask_for_them(facts: SessionFacts) -> None:
+    rare = {"apply_deesser", "apply_gate", "apply_delay", "apply_chorus", "apply_stereo_width"}
+    assert not rare & set(tools_for("Make the vocals warmer", facts))
+    for message, tool in (
+        ("Reduce the sibilance on the vocals", "apply_deesser"),
+        ("Vokaldeki tıslamayı azalt", "apply_deesser"),
+        ("Gate the drums, there is too much bleed", "apply_gate"),
+        ("Add a delay to the vocals", "apply_delay"),
+        ("Vokale yankı ekle", "apply_delay"),
+        ("Add a chorus to the bass", "apply_chorus"),
+        ("Make the mix wider", "apply_stereo_width"),
+    ):
+        offered = tools_for(message, facts)
+        assert tool in offered, message
+        assert {"get_session", "analyze_track"} <= set(offered), message
+        assert len(offered) <= 16
+    # "Yes" says nothing about the effect that was suggested, so all are offered.
+    first = detect("How would you clean up the drums?", facts)
+    yes = detect("Yes, do it", facts, previous=first.intents, previous_skills=first.skills)
+    assert "apply_gate" in select_tools("Yes, do it", yes, facts, REGISTRY, get_skills())
+
+
 def test_small_schemas_hide_what_mixsmith_fills_in() -> None:
     tool = compact_tool(REGISTRY.get("apply_eq"))["function"]
     assert "track_id" in tool["parameters"]["properties"]
@@ -390,6 +412,19 @@ def test_toolbox_refuses_duplicates_unsafe_values_and_unknown_tools(
     loud = toolbox.call("set_track_gain", {"track_id": vocals, "gain_db": 24})
     assert loud["error"]["code"] == "unsafe_value"
     assert toolbox.call("export_audio", {})["error"]["code"] == "unknown_tool"
+
+
+def test_toolbox_limits_the_new_effects(studio: dict[str, Any]) -> None:
+    box = Toolbox(
+        REGISTRY, TestingSession, project_id=studio["id"], session_id=studio["session_id"]
+    )
+    vocals = studio["tracks"]["Vocals"]["id"]
+    wild = box.call("apply_delay", {"track_id": vocals, "feedback": 0.9})
+    assert wild["error"]["code"] == "unsafe_value"
+    added = box.call("apply_delay", {"track_id": vocals, "time_ms": 300})
+    assert added["ok"], added
+    change = {"track_id": vocals, "index": added["result"]["index"], "changes": {"wet_level": 0.9}}
+    assert box.call("update_effect", change)["error"]["code"] == "unsafe_value"
 
 
 def test_toolbox_stops_repeated_failures_and_counts_calls(toolbox: Toolbox) -> None:

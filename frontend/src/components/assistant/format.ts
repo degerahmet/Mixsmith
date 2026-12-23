@@ -233,6 +233,16 @@ export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
       return view(`Added a low-pass filter${where}`, "sliders");
     case "apply_saturation":
       return view(`Added saturation${where}`, "waves");
+    case "apply_stereo_width":
+      return view(`Changed the stereo width${where}`, "maximize");
+    case "apply_deesser":
+      return view(`Added a de-esser${where}`, "mic");
+    case "apply_gate":
+      return view(`Added a gate${where}`, "gauge");
+    case "apply_delay":
+      return view(`Added a delay${where}`, "repeat");
+    case "apply_chorus":
+      return view(`Added a chorus${where}`, "layers");
     case "get_track_details":
       return view("Read a track's settings", "layers");
     case "update_effect": {
