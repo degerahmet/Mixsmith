@@ -88,6 +88,7 @@ def write_metadata(project: Project) -> None:
                 "sample_rate": session.sample_rate,
                 "bit_depth": session.bit_depth,
                 "tempo_bpm": session.tempo_bpm,
+                "buses": session.buses or [],
                 "master": {"gain_db": session.master_gain_db, "effects": session.master_effects},
                 "tracks": [
                     {
@@ -101,6 +102,8 @@ def write_metadata(project: Project) -> None:
                         "mute": track.mute,
                         "solo": track.solo,
                         "effects": track.effects,
+                        "output_bus": track.output_bus,
+                        "sends": track.sends or [],
                     }
                     for track in session.tracks
                 ],

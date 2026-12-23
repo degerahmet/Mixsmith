@@ -18,9 +18,9 @@
  */
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 
-import { getMaster, listTracks, playbackUrl, renderFileUrl } from "../api/audio";
+import { getMaster, listBuses, listTracks, playbackUrl, renderFileUrl } from "../api/audio";
 import { getProject } from "../api/projects";
-import type { Render, Track } from "../api/types";
+import type { Bus, Render, Track } from "../api/types";
 import {
   type EngineSnapshot,
   type EngineTrack,
@@ -102,17 +102,24 @@ export function versionKey(version: PlaybackVersion): string {
   return version.kind === "mix" ? MIX_GROUP : version.renderId;
 }
 
-export function toEngineTracks(projectId: string, tracks: Track[]): EngineTrack[] {
-  return tracks.map((track) => ({
-    id: track.id,
-    url: playbackUrl(projectId, track.id),
-    duration: track.duration_seconds,
-    offset: track.start_offset_seconds,
-    gainDb: track.gain_db,
-    pan: track.pan,
-    mute: track.mute,
-    solo: track.solo,
-  }));
+/**
+ * A track as the engine plays it. The fader and mute of its bus are applied to the track,
+ * which sounds the same as long as the bus has no effects; those are heard in renders.
+ */
+export function toEngineTracks(projectId: string, tracks: Track[], buses: Bus[]): EngineTrack[] {
+  return tracks.map((track) => {
+    const bus = buses.find((item) => item.id === track.output_bus);
+    return {
+      id: track.id,
+      url: playbackUrl(projectId, track.id),
+      duration: track.duration_seconds,
+      offset: track.start_offset_seconds,
+      gainDb: track.gain_db + (bus?.gain_db ?? 0),
+      pan: track.pan,
+      mute: track.mute || (bus?.mute ?? false),
+      solo: track.solo,
+    };
+  });
 }
 
 export function sameSession(a: PlaybackSession | null, b: PlaybackSession | null): boolean {
@@ -164,10 +171,10 @@ export class PlaybackController {
    * that shows a session (studio, Agent Only, mastering). Loading a different session
    * stops playback first; the same session updates in place and keeps playing.
    */
-  loadSession(session: PlaybackSession, tracks: Track[], masterGainDb: number) {
+  loadSession(session: PlaybackSession, tracks: Track[], masterGainDb: number, buses: Bus[] = []) {
     const switching = !sameSession(this.state.session, session);
     if (switching) this.engine.clear();
-    this.tracks = toEngineTracks(session.projectId, tracks);
+    this.tracks = toEngineTracks(session.projectId, tracks, buses);
     this.masterGainDb = masterGainDb;
     const version = switching ? LIVE_MIX : this.state.version;
     // Edits also reach a live mix that waits in the background of an A/B comparison.
@@ -347,12 +354,13 @@ export class PlaybackController {
       sessionName: first.name,
     };
     if (!sameSession(this.state.session, session)) {
-      const [tracks, master] = await Promise.all([
+      const [tracks, master, buses] = await Promise.all([
         listTracks(projectId, first.id),
         getMaster(projectId, first.id),
+        listBuses(projectId, first.id),
       ]);
       if (tracks.length === 0) throw new Error("This project has no tracks yet.");
-      this.loadSession(session, tracks, master.gain_db);
+      this.loadSession(session, tracks, master.gain_db, buses);
     }
     await this.engine.play();
   }
@@ -387,6 +395,7 @@ export function useSessionPlayback(
   session: PlaybackSession,
   tracks: Track[],
   masterGainDb: number,
+  buses: Bus[],
 ) {
   const controller = usePlaybackController();
   const { projectId, projectName, sessionId, sessionName } = session;
@@ -395,8 +404,9 @@ export function useSessionPlayback(
       { projectId, projectName, sessionId, sessionName },
       tracks,
       masterGainDb,
+      buses,
     );
-  }, [controller, projectId, projectName, sessionId, sessionName, tracks, masterGainDb]);
+  }, [controller, projectId, projectName, sessionId, sessionName, tracks, masterGainDb, buses]);
   const snapshot = useEngineSnapshot();
   return { controller, engine: controller.engine, snapshot };
 }

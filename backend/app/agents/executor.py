@@ -186,15 +186,29 @@ def compact_result(tool: str, data: dict[str, Any]) -> tuple[dict[str, Any], str
             f"{', muted' if track.get('mute') else ''}{', soloed' if track.get('solo') else ''}"
         )
         return compact, text
+    if "bus" in data and "track_ids" in data:
+        bus = data["bus"]
+        compact = {
+            "revision": data.get("revision"),
+            "action": data.get("action"),
+            "bus_id": bus.get("id"),
+            "name": bus.get("name"),
+            "gain_db": bus.get("gain_db"),
+            "mute": bus.get("mute"),
+            "track_ids": data["track_ids"],
+        }
+        return compact, f"{str(data.get('action')).capitalize()} bus {bus.get('name')}"
     if "effect" in data and "chain" in data:
         effect = data["effect"]
-        where = (
-            f"track {data.get('track_id')}" if data.get("target") == "track" else "the master bus"
-        )
+        where = {
+            "track": f"track {data.get('track_id')}",
+            "bus": f"bus {data.get('bus_id')}",
+        }.get(str(data.get("target")), "the master bus")
         compact = {
             "revision": data.get("revision"),
             "target": data.get("target"),
             "track_id": data.get("track_id"),
+            **({"bus_id": data["bus_id"]} if data.get("bus_id") else {}),
             "index": data.get("index"),
             "action": data.get("action"),
             "effect": effect,

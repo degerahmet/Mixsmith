@@ -15,14 +15,15 @@ import { suggestions as buildSuggestions, type Suggestion } from "../audio/sugge
 import { useSessionPlayback } from "../audio/playback";
 import { AUDIO_ACCEPT, isAudioFileName } from "../api/audio";
 import { ApiError, errorMessage } from "../api/client";
-import type { ProjectDetail, Render, Track } from "../api/types";
+import type { Bus, ProjectDetail, Render, Track } from "../api/types";
 import { ErrorMessage, Loading } from "../components/Status";
 import { markOpened } from "../components/projects/recent";
 import { AnalysisPanel } from "../components/studio/AnalysisPanel";
 import { AssistantPanel } from "../components/studio/AssistantPanel";
 import { ChannelList } from "../components/studio/ChannelList";
 import { EffectChain } from "../components/studio/EffectChain";
-import { Mixer } from "../components/studio/Mixer";
+import { type EffectsTarget, Mixer } from "../components/studio/Mixer";
+import { BusSettings, TrackRouting } from "../components/studio/Routing";
 import { SeparationDialog, SeparationNotices } from "../components/studio/Separation";
 import { SettingsDialog } from "../components/studio/SettingsDialog";
 import { StudioToolbar } from "../components/studio/StudioToolbar";
@@ -50,7 +51,10 @@ import {
 import { trackStyle, useTrackColors } from "../design/trackColors";
 import { useProject } from "../hooks/useProjects";
 import {
+  useBuses,
+  useCreateBus,
   useCreateRender,
+  useDeleteBus,
   useDeleteTrack,
   useImportTracks,
   useMasking,
@@ -58,6 +62,7 @@ import {
   useRenders,
   useTrackAnalysis,
   useTracks,
+  useUpdateBus,
   useUpdateMaster,
   useUpdateTrack,
 } from "../hooks/useStudio";
@@ -67,6 +72,7 @@ const COLLAPSED_PX = 40;
 const DEFAULT_ZOOM = 40;
 // Stable while loading, so effects that depend on the track list do not loop.
 const NO_TRACKS: Track[] = [];
+const NO_BUSES: Bus[] = [];
 
 export function StudioPage() {
   const { projectId = "" } = useParams();
@@ -181,6 +187,8 @@ function resizeLabel(before: LayoutItemId, after: LayoutItemId) {
   return `Resize ${ITEM_NAMES[before]} and ${ITEM_NAMES[after]}`;
 }
 
+type FxTarget = "track" | "master" | `bus:${string}`;
+
 type NarrowTab = "timeline" | "mixer" | "assistant";
 
 function SessionStudio({
@@ -196,6 +204,7 @@ function SessionStudio({
   const masterQuery = useMaster(project.id, sessionId);
   const rendersQuery = useRenders(project.id, sessionId);
   const tracks = tracksQuery.data ?? NO_TRACKS;
+  const buses = useBuses(project.id, sessionId).data ?? NO_BUSES;
   const master = masterQuery.data;
   const renders = rendersQuery.data ?? [];
 
@@ -206,8 +215,12 @@ function SessionStudio({
     { projectId: project.id, projectName: project.name, sessionId, sessionName },
     tracks,
     master?.gain_db ?? 0,
+    buses,
   );
   const updateTrack = useUpdateTrack(project.id, sessionId);
+  const updateBus = useUpdateBus(project.id, sessionId);
+  const createBus = useCreateBus(project.id, sessionId);
+  const deleteBus = useDeleteBus(project.id, sessionId);
   const updateMaster = useUpdateMaster(project.id, sessionId);
   const deleteTrack = useDeleteTrack(project.id);
   const importTracks = useImportTracks(project.id, sessionId);
@@ -235,7 +248,10 @@ function SessionStudio({
   const dragDepth = useRef(0);
   const [busySuggestion, setBusySuggestion] = useState<string | null>(null);
   const [inspector, setInspector] = useState<"effects" | "analysis" | "history">("analysis");
-  const [fxTarget, setFxTarget] = useState<"track" | "master">("track");
+  const [fxTarget, setFxTarget] = useState<FxTarget>("track");
+  // A bus can disappear under the panel (undo, the assistant); fall back to the track.
+  const fxBus = buses.find((bus) => `bus:${bus.id}` === fxTarget);
+  const fxShown: FxTarget = fxBus || fxTarget === "master" ? fxTarget : "track";
   const [referencedIds, setReferencedIds] = useState<number[]>([]);
   const [processingIds, setProcessingIds] = useState<ReadonlySet<number>>(NO_IDS);
   const colorOf = useTrackColors(project.id);
@@ -385,11 +401,23 @@ function SessionStudio({
     },
   };
 
-  const trackError = updateTrack.error ?? deleteTrack.error ?? updateMaster.error;
+  const trackError =
+    updateTrack.error ??
+    deleteTrack.error ??
+    updateMaster.error ??
+    updateBus.error ??
+    createBus.error ??
+    deleteBus.error;
   const selectedColor = selected ? colorOf(selected).color : undefined;
 
-  function openEffects(target: number | "master") {
-    if (target === "master") setFxTarget("master");
+  function addBus() {
+    createBus.mutate(`Bus ${buses.length + 1}`, {
+      onSuccess: (bus) => toast({ title: `Added ${bus.name}`, tone: "success" }),
+    });
+  }
+
+  function openEffects(target: EffectsTarget) {
+    if (typeof target !== "number") setFxTarget(target);
     else {
       setSelectedId(target);
       setFxTarget("track");
@@ -519,6 +547,10 @@ function SessionStudio({
   const mixer = (
     <Mixer
       tracks={tracks}
+      buses={buses}
+      onPreviewBus={updateBus.preview}
+      onCommitBus={updateBus.commit}
+      onAddBus={addBus}
       colorOf={colorOf}
       master={master}
       selectedId={selected?.id}
@@ -553,7 +585,7 @@ function SessionStudio({
       <TabPanel value="effects" className="inspector-body">
         <div className="inspector-target">
           <SegmentedControl
-            value={fxTarget}
+            value={fxShown}
             onValueChange={setFxTarget}
             label="Effect chain to edit"
             size="sm"
@@ -564,11 +596,33 @@ function SessionStudio({
                 icon: "audio-lines",
                 disabled: !selected,
               },
+              ...buses.map((bus) => ({
+                value: `bus:${bus.id}` as const,
+                label: bus.name,
+                icon: "layers" as const,
+              })),
               { value: "master", label: "Master bus", icon: "headphones" },
             ]}
           />
         </div>
-        {fxTarget === "track" && selected ? (
+        {fxShown === "track" && selected && (
+          <TrackRouting
+            track={selected}
+            buses={buses}
+            onPreview={(changes) => updateTrack.preview(selected.id, changes)}
+            onCommit={(changes) => updateTrack.commit(selected.id, changes)}
+            onAddBus={addBus}
+          />
+        )}
+        {fxBus && (
+          <BusSettings
+            key={`${fxBus.id}:${fxBus.name}`}
+            bus={fxBus}
+            onCommit={(changes) => updateBus.commit(fxBus.id, changes)}
+            onRemove={() => deleteBus.mutate(fxBus.id)}
+          />
+        )}
+        {fxShown === "track" && selected ? (
           <EffectChain
             key={selected.id}
             title={selected.name}
@@ -579,14 +633,21 @@ function SessionStudio({
               .map((track) => ({ value: track.stored_filename, label: track.name }))}
             onChange={(effects) => updateTrack.commit(selected.id, { effects })}
           />
-        ) : fxTarget === "master" && master ? (
+        ) : fxBus ? (
+          <EffectChain
+            key={fxBus.id}
+            title={fxBus.name}
+            effects={fxBus.effects}
+            onChange={(effects) => updateBus.commit(fxBus.id, { effects })}
+          />
+        ) : fxShown === "master" && master ? (
           <EffectChain
             key="master"
             title="Master bus"
             effects={master.effects}
             onChange={(effects) => updateMaster.commit({ gain_db: master.gain_db, effects })}
           />
-        ) : fxTarget === "track" ? (
+        ) : fxShown === "track" ? (
           <p className="muted">Import audio to edit a track&apos;s effect chain.</p>
         ) : (
           <Loading label="Loading the master bus" />

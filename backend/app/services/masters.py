@@ -425,9 +425,9 @@ def measure_source(
     if session is not None:
         if not session.tracks:
             raise MasteringError("The session has no tracks. Import audio first.")
-        mix_tracks, master = renders.build_mix(project, renders.snapshot(project, session))
+        mix_tracks, master, buses = renders.build_mix(project, renders.snapshot(project, session))
         rate = session.sample_rate
-        audio = mixer.render(mix_tracks, master, mixer.RenderOptions(sample_rate=rate))
+        audio = mixer.render(mix_tracks, master, mixer.RenderOptions(sample_rate=rate), buses=buses)
         return session.name, premaster.analyze(audio, rate)
     if render is not None:
         path = renders.render_file(project, render)
@@ -451,9 +451,12 @@ def _prepare(mastering_id: str, targets: dict[str, Any] | None) -> None:
         try:
             if item.source_kind == "session":
                 info = item.source_info or {}
-                mix_tracks, master = renders.build_mix(project, info["mix"])
+                mix_tracks, master, buses = renders.build_mix(project, info["mix"])
                 audio = mixer.render(
-                    mix_tracks, master, mixer.RenderOptions(sample_rate=info["sample_rate"])
+                    mix_tracks,
+                    master,
+                    mixer.RenderOptions(sample_rate=info["sample_rate"]),
+                    buses=buses,
                 )
                 premaster.check_input(audio)
                 target = mix_file(project, item)

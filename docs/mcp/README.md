@@ -44,8 +44,10 @@ and [mcp.json](mcp.json) (clients that use the `mcpServers` JSON format).
 | `analyze_reference` | no | Analyzes a file in `references/` |
 | `detect_frequency_masking` | no | Bands where tracks compete |
 | `set_track_gain` / `_pan` / `_mute` / `_solo` | settings | Mixer settings |
-| `apply_eq` / `apply_compression` / `apply_limiter` / `apply_reverb` / `apply_deesser` / `apply_gate` / `apply_delay` / `apply_chorus` / `apply_multiband` / `apply_stereo_width` | settings | Adds an effect to a track chain (`track_id`) or a master bus (`session_id`) |
-| `apply_sidechain` | `track_id`, `source_track_id`, settings | Turns a track down while another one plays |
+| `apply_eq` / `apply_compression` / `apply_limiter` / `apply_reverb` / `apply_deesser` / `apply_gate` / `apply_delay` / `apply_chorus` / `apply_multiband` / `apply_stereo_width` | settings | Adds an effect to a track chain (`track_id`), a master bus (`session_id`), or a bus (`session_id` and `bus_id`) |
+| `apply_sidechain` | settings | Turns `track_id` down while `source_track_id` plays |
+| `create_bus` / `update_bus` / `remove_bus` | settings | Buses: groups that tracks go through, or shared effects they send to |
+| `set_track_output` / `set_track_send` | settings | Routes a track through a bus, or sends a copy to one |
 | `update_effect` / `remove_effect` | settings | Edits or removes the effect at an index |
 | `render_preview` | new file | Short render to `previews/`, with analysis and mastering metrics |
 | `get_render` | no | Render status, and optionally waits for it |

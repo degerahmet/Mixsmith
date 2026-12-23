@@ -1,7 +1,7 @@
 ---
 name: drum-processing
 description: Shape kick, snare, toms, cymbals, and drum buses: punch, attack, sustain, bleed, and harsh cymbals. Use when the user talks about drums, percussion, or transients.
-allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_gain set_track_pan apply_eq apply_compression apply_highpass apply_saturation apply_reverb apply_gate apply_sidechain update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_gain set_track_pan apply_eq apply_compression apply_highpass apply_saturation apply_reverb apply_gate apply_sidechain create_bus set_track_send update_bus set_track_output remove_bus update_effect remove_effect render_preview
 metadata:
   title: Drums and transients
   version: "1"
@@ -34,6 +34,7 @@ Which tracks are drums, whether they are single mics or one stem, their chains, 
 - Punch comes from the difference between the hit and what follows: more compression often means less punch.
 - A low crest factor means the drums are already dense. Do not compress them again without a reason.
 - A gate lowers bleed between hits on single mics. It is wrong for overheads and full drum stems.
+- To glue separate drum mics, group them on a bus and compress the bus lightly.
 - Drum mics share the same hits. Never move one mic's timing on its own.
 
 ## Parameter safety

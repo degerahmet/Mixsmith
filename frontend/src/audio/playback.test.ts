@@ -2,7 +2,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { Track } from "../api/types";
 import { audio } from "../test/setup";
-import { type ComparisonSide, PlaybackController, type PlaybackVersion } from "./playback";
+import {
+  type ComparisonSide,
+  PlaybackController,
+  type PlaybackVersion,
+  toEngineTracks,
+} from "./playback";
 
 const SESSION = { projectId: "p1", projectName: "Song", sessionId: 1, sessionName: "Main mix" };
 const TRACK = {
@@ -115,4 +120,14 @@ it("stops and forgets the old audio when another session opens", async () => {
   expect(controller.engine.getSnapshot().playing).toBe(false);
   expect(controller.engine.position).toBe(0);
   expect([...controller.engine.getSnapshot().loads.keys()]).toEqual([8]);
+});
+
+it("applies the fader and mute of a track's bus to the live mix", () => {
+  const bus = { id: "b1", name: "Drums", gain_db: -6, mute: false, effects: [] };
+  const routed = { ...TRACK, gain_db: -2, output_bus: "b1" };
+  const [one, other] = toEngineTracks("p1", [routed, { ...TRACK, output_bus: null }], [bus]);
+  expect(one).toMatchObject({ gainDb: -8, mute: false });
+  expect(other).toMatchObject({ gainDb: 0, mute: false });
+  const [muted] = toEngineTracks("p1", [routed], [{ ...bus, mute: true }]);
+  expect(muted!.mute).toBe(true);
 });

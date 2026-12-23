@@ -15,6 +15,7 @@ from app.api.projects import get_project
 from app.audio.analysis import AnalysisReport, MaskingReport
 from app.audio.effects import dump_chain, parse_chain
 from app.audio.io import AudioFormat
+from app.audio.routing import Bus, parse_sends
 from app.audio.types import AudioError
 from app.audio.waveform import DEFAULT_BUCKETS, WaveformPeaks
 from app.core.deps import SessionDep
@@ -24,12 +25,14 @@ from app.schemas.audio import (
     MAX_OFFSET_SECONDS,
     ROLE_MAX,
     AlignmentUpdate,
+    BusCreate,
+    BusUpdate,
     MasterBus,
     TrackImportResult,
     TrackRead,
     TrackUpdate,
 )
-from app.services import tracks
+from app.services import buses, tracks
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["tracks"])
 
@@ -85,6 +88,8 @@ def to_read(project: Project, track: Track) -> TrackRead:
         mute=track.mute,
         solo=track.solo,
         effects=parse_chain(track.effects),
+        output_bus=track.output_bus,
+        sends=parse_sends(track.sends),
         analyzed=track.analysis is not None,
         created_at=track.created_at,
         updated_at=track.updated_at,
@@ -216,6 +221,80 @@ def update_master(
     return MasterBus(gain_db=session.master_gain_db, effects=parse_chain(session.master_effects))
 
 
+def routing_error(exc: buses.RoutingError) -> HTTPException:
+    if isinstance(exc, buses.BusNotFoundError):
+        return HTTPException(status.HTTP_404_NOT_FOUND, str(exc))
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
+
+
+@router.get(
+    "/sessions/{session_id}/buses",
+    response_model=list[Bus],
+    summary="List the buses (groups and effect returns) of a session",
+    responses=NOT_FOUND,
+)
+def list_buses(project_id: str, session_id: int, db: SessionDep) -> list[Bus]:
+    return buses.list_buses(get_session(db, get_project(db, project_id), session_id))
+
+
+@router.post(
+    "/sessions/{session_id}/buses",
+    response_model=Bus,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a bus and optionally route tracks through it",
+    responses=NOT_FOUND,
+)
+def create_bus(project_id: str, session_id: int, payload: BusCreate, db: SessionDep) -> Bus:
+    project = get_project(db, project_id)
+    session = get_session(db, project, session_id)
+    try:
+        bus, _ = buses.create(
+            db,
+            project,
+            session,
+            name=payload.name,
+            gain_db=payload.gain_db,
+            track_ids=payload.track_ids,
+        )
+    except buses.RoutingError as exc:
+        raise routing_error(exc) from exc
+    return bus
+
+
+@router.patch(
+    "/sessions/{session_id}/buses/{bus_id}",
+    response_model=Bus,
+    summary="Change a bus's name, gain, mute, or effect chain",
+    responses=NOT_FOUND,
+)
+def update_bus(
+    project_id: str, session_id: int, bus_id: str, payload: BusUpdate, db: SessionDep
+) -> Bus:
+    project = get_project(db, project_id)
+    session = get_session(db, project, session_id)
+    changes = payload.model_dump(mode="json", exclude_unset=True)
+    try:
+        bus, _ = buses.update(db, project, session, bus_id, changes)
+    except buses.RoutingError as exc:
+        raise routing_error(exc) from exc
+    return bus
+
+
+@router.delete(
+    "/sessions/{session_id}/buses/{bus_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove a bus; its tracks go to the master",
+    responses=NOT_FOUND,
+)
+def delete_bus(project_id: str, session_id: int, bus_id: str, db: SessionDep) -> None:
+    project = get_project(db, project_id)
+    session = get_session(db, project, session_id)
+    try:
+        buses.delete(db, project, session, bus_id)
+    except buses.RoutingError as exc:
+        raise routing_error(exc) from exc
+
+
 @router.get(
     "/sessions/{session_id}/masking",
     response_model=MaskingReport,
@@ -251,7 +330,7 @@ def read_track(project_id: str, track_id: int, db: SessionDep) -> TrackRead:
 @router.patch(
     "/tracks/{track_id}",
     response_model=TrackRead,
-    summary="Change a track's name, alignment, gain, pan, mute, solo, or effect chain",
+    summary="Change a track's name, alignment, mixer settings, effect chain, or routing",
     responses=NOT_FOUND,
 )
 def update_track(project_id: str, track_id: int, payload: TrackUpdate, db: SessionDep) -> TrackRead:
@@ -260,7 +339,10 @@ def update_track(project_id: str, track_id: int, payload: TrackUpdate, db: Sessi
     changes: dict[str, object] = payload.model_dump(exclude_unset=True)
     if "effects" in changes and payload.effects is not None:
         changes["effects"] = dump_chain(payload.effects)
-    return to_read(project, tracks.update_track(db, project, track, changes))
+    try:
+        return to_read(project, tracks.update_track(db, project, track, changes))
+    except buses.RoutingError as exc:
+        raise audio_error(exc) from exc
 
 
 @router.delete(

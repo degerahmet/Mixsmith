@@ -187,7 +187,7 @@ export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
     master,
     details,
   });
-  const where = master ? " on the master bus" : "";
+  const where = args.bus_id ? " on a bus" : master ? " on the master bus" : "";
 
   switch (name) {
     case "list_projects":
@@ -247,6 +247,16 @@ export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
       return view("Added a sidechain", "waves");
     case "apply_chorus":
       return view(`Added a chorus${where}`, "layers");
+    case "create_bus":
+      return view(`Added the bus ${String(args.name ?? "")}`.trim(), "layers");
+    case "update_bus":
+      return view("Adjusted a bus", "layers");
+    case "remove_bus":
+      return view("Removed a bus", "layers");
+    case "set_track_output":
+      return view(`Changed the output`, "layers");
+    case "set_track_send":
+      return view(`${args.remove === true ? "Removed a send" : "Set a send"}`, "layers");
     case "get_track_details":
       return view("Read a track's settings", "layers");
     case "update_effect": {

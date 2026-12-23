@@ -56,6 +56,11 @@ class Track(Base):
     # Ordered effect chain, validated by app.audio.effects.parse_chain.
     effects: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
 
+    # Where the track goes after its fader: a bus of the session, or None for the master.
+    output_bus: Mapped[str | None] = mapped_column(String(32))
+    # Copies sent to other buses, validated by app.audio.routing.parse_sends.
+    sends: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]")
+
     # Cached app.audio.analysis.AnalysisReport of the original file.
     analysis: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 

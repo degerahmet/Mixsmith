@@ -38,6 +38,9 @@ class AudioSession(Base):
     master_effects: Mapped[list[dict[str, Any]]] = mapped_column(
         JSON, default=list, server_default="[]"
     )
+    # Buses (groups and effect returns) that tracks can feed, validated by
+    # app.audio.routing.parse_buses.
+    buses: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]")
     # What an imported project held and what was not carried over
     # (app.importers.base.ImportReport). None for sessions built from plain files.
     import_report: Mapped[dict[str, Any] | None] = mapped_column(JSON)

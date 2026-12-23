@@ -1,7 +1,7 @@
 ---
 name: stereo-depth
 description: Place tracks left to right and front to back with pan, level, filters, and reverb, and check mono compatibility. Use for width, space, depth, or panning.
-allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_pan set_track_gain apply_reverb apply_eq apply_lowpass apply_stereo_width apply_delay apply_chorus update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_pan set_track_gain apply_reverb apply_eq apply_lowpass apply_stereo_width apply_delay apply_chorus create_bus set_track_send update_bus set_track_output remove_bus update_effect remove_effect render_preview
 metadata:
   title: Stereo image and depth
   version: "1"
@@ -33,6 +33,7 @@ Pan, channel count, and reverb of the tracks, and the stereo correlation of the 
 
 - Width is contrast: if everything is wide, nothing is.
 - Panning separates parts without EQ.
+- One shared reverb on an effect bus puts parts in the same room; the send level sets the distance.
 - A stereo file is balanced by pan, not moved: its own image stays inside it.
 
 ## Parameter safety

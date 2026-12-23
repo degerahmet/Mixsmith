@@ -1035,6 +1035,21 @@ span.strip-fx {
 
 .inspector-target {
   margin-bottom: var(--space-3);
+  overflow-x: auto;
+}
+
+.routing {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: stretch;
+  margin-bottom: var(--space-4);
+}
+
+.routing-empty {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
 }
 
 .inspector-target .segmented-content {

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.audio import analysis, io, mixer
 from app.audio.effects import parse_chain
+from app.audio.routing import Bus, parse_buses, parse_sends
 from app.audio.types import AudioBuffer, AudioError
 from app.db.session import SessionLocal
 from app.db.types import utcnow
@@ -74,9 +75,12 @@ def snapshot(project: Project, session: AudioSession) -> dict[str, Any]:
                 "mute": track.mute,
                 "solo": track.solo,
                 "effects": track.effects,
+                "output_bus": track.output_bus,
+                "sends": track.sends or [],
             }
             for track in session.tracks
         ],
+        "buses": session.buses or [],
         "master": {"gain_db": session.master_gain_db, "effects": session.master_effects},
     }
 
@@ -140,6 +144,7 @@ def create_revision_render(
         mix={
             "session": {"id": session.id, "name": session.name},
             "tracks": state["tracks"],
+            "buses": state.get("buses", []),
             "master": state["master"],
         },
         session_revision=revision.number,
@@ -245,19 +250,20 @@ def mix_down(
     duration_seconds: float | None = None,
 ) -> tuple[AudioBuffer, int]:
     """Render the live session in memory (stereo, session rate) without writing a file."""
-    mix_tracks, master = build_mix(project, snapshot(project, session))
+    mix_tracks, master, buses = build_mix(project, snapshot(project, session))
     options = mixer.RenderOptions(
         sample_rate=session.sample_rate,
         channels=2,
         start_seconds=start_seconds,
         duration_seconds=duration_seconds,
     )
-    return mixer.render(mix_tracks, master, options), session.sample_rate
+    return mixer.render(mix_tracks, master, options, buses=buses), session.sample_rate
 
 
 def build_mix(
     project: Project, mix: dict[str, Any]
-) -> tuple[list[mixer.MixTrack], mixer.MasterBus]:
+) -> tuple[list[mixer.MixTrack], mixer.MasterBus, list[Bus]]:
+    """The mixer's input. Snapshots made before buses existed have none."""
     mix_tracks = []
     for item in mix["tracks"]:
         path = tracks.find_original(project, item["stored_filename"])
@@ -274,12 +280,14 @@ def build_mix(
                 solo=item["solo"],
                 effects=tuple(parse_chain(item["effects"])),
                 key=item["stored_filename"],
+                output_bus=item.get("output_bus"),
+                sends=tuple(parse_sends(item.get("sends"))),
             )
         )
     master = mixer.MasterBus(
         gain_db=mix["master"]["gain_db"], effects=tuple(parse_chain(mix["master"]["effects"]))
     )
-    return mix_tracks, master
+    return mix_tracks, master, parse_buses(mix.get("buses"))
 
 
 def run_render(render_id: str) -> None:
@@ -298,7 +306,7 @@ def run_render(render_id: str) -> None:
         db.commit()
         target: Path | None = None
         try:
-            mix_tracks, master = build_mix(project, render.mix)
+            mix_tracks, master, buses = build_mix(project, render.mix)
             options = mixer.RenderOptions(
                 sample_rate=render.sample_rate,
                 channels=render.channels,
@@ -307,7 +315,7 @@ def run_render(render_id: str) -> None:
                 tail_seconds=render.tail_seconds,
             )
             _check_cancelled(render_id)
-            audio = mixer.render(mix_tracks, master, options)
+            audio = mixer.render(mix_tracks, master, options, buses=buses)
             _check_cancelled(render_id)
             render.file_name = _file_name(render)
             target = render_file(project, render)

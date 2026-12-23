@@ -1,7 +1,7 @@
 """add separations
 
 Revision ID: 771da87ba58f
-Revises: 5d0c7be1a942
+Revises: 7c2e5b9d1f04
 Create Date: 2026-12-23 01:22:12.356772
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "771da87ba58f"
-down_revision: str | None = "5d0c7be1a942"
+down_revision: str | None = "7c2e5b9d1f04"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

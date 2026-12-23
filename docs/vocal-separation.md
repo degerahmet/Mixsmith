@@ -20,7 +20,7 @@ To uninstall, delete `backend/.venv-separator` and `DATA_DIR/models/separation`.
 Select a track in the timeline and press the microphone button. When the job is done:
 
 - There are two new tracks, `Vocals (<name>)` and `Instrumental (<name>)`, with the gain, pan,
-  mute, solo, and start of the source. They do not get its effects.
+  mute, solo, start, output bus, and sends of the source. They do not get its effects.
 - The source is muted, so the mix does not get louder. Its file is never changed.
 - All of this is one entry in History. Restore the entry before it to undo everything.
 

@@ -152,6 +152,25 @@ def test_makes_two_tracks_that_add_up_to_the_untouched_original(
     np.testing.assert_allclose(parts[0][middle], whole[middle] * 0.4, atol=1e-3)
 
 
+def test_stems_go_to_the_buses_of_the_source(
+    client: TestClient, project: dict[str, Any], install: Install
+) -> None:
+    install(FAKE_WORKER)
+    track_id = project["track"]["id"]
+    group, echo = (
+        client.post(f"{session_url(project)}/buses", json={"name": name, "track_ids": ids}).json()
+        for name, ids in (("Group", [track_id]), ("Echo", []))
+    )
+    sends = [{"bus": echo["id"], "level_db": -12.0}]
+    url = f"/api/projects/{project['id']}/tracks/{track_id}"
+    assert client.patch(url, json={"sends": sends}).status_code == 200
+
+    assert finish(client, project)["status"] == "done"
+
+    for stem in tracks(client, project)[1:]:
+        assert (stem["output_bus"], stem["sends"]) == (group["id"], sends)
+
+
 def test_is_one_entry_in_the_version_history(
     client: TestClient, project: dict[str, Any], install: Install
 ) -> None:

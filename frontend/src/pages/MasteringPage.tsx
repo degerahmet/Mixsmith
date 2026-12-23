@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 
 import { ApiError, errorMessage } from "../api/client";
-import type { AudioSession, MasterBus, ProjectDetail, Render, Track } from "../api/types";
+import type { AudioSession, Bus, MasterBus, ProjectDetail, Render, Track } from "../api/types";
 import {
   sameSession,
   useSessionPlayback,
@@ -35,7 +35,7 @@ import { Icon } from "../components/ui/Icon";
 import { SegmentedControl } from "../components/ui/Tabs";
 import { useCreateMastering, useMasterings } from "../hooks/useMastering";
 import { useProject } from "../hooks/useProjects";
-import { useCreateRender, useMaster, useRenders, useTracks } from "../hooks/useStudio";
+import { useBuses, useCreateRender, useMaster, useRenders, useTracks } from "../hooks/useStudio";
 
 const NO_RENDERS: Render[] = [];
 
@@ -115,7 +115,8 @@ function SessionLoader(props: SessionProps) {
   const { project, session } = props;
   const tracks = useTracks(project.id, session.id);
   const master = useMaster(project.id, session.id);
-  const failed = tracks.error ?? master.error;
+  const buses = useBuses(project.id, session.id);
+  const failed = tracks.error ?? master.error ?? buses.error;
 
   // Wait for real data: loading an empty track list into the shared engine would cut off
   // the live mix that may already be playing from the studio.
@@ -128,13 +129,14 @@ function SessionLoader(props: SessionProps) {
             onRetry={() => {
               void tracks.refetch();
               void master.refetch();
+              void buses.refetch();
             }}
           />
         </div>
       </Shell>
     );
   }
-  if (!tracks.data || !master.data) {
+  if (!tracks.data || !master.data || !buses.data) {
     return (
       <Shell {...props}>
         <div className="mastering-centered mastering-fill">
@@ -143,14 +145,14 @@ function SessionLoader(props: SessionProps) {
       </Shell>
     );
   }
-  return <Views {...props} tracks={tracks.data} master={master.data} />;
+  return <Views {...props} tracks={tracks.data} master={master.data} buses={buses.data} />;
 }
 
-type LoadedProps = SessionProps & { tracks: Track[]; master: MasterBus };
+type LoadedProps = SessionProps & { tracks: Track[]; master: MasterBus; buses: Bus[] };
 
 /** Masters (the default), or the session's plain renders with its master bus. */
 function Views(props: LoadedProps) {
-  const { project, session, tracks, master } = props;
+  const { project, session, tracks, master, buses } = props;
   const [params] = useSearchParams();
   useSessionPlayback(
     {
@@ -161,6 +163,7 @@ function Views(props: LoadedProps) {
     },
     tracks,
     master.gain_db,
+    buses,
   );
   return params.get("view") === "mixes" ? <Workspace {...props} /> : <Masters {...props} />;
 }

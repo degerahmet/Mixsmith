@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audio.effects import dump_chain, parse_chain
+from app.audio.routing import dump, parse_buses, parse_sends
 from app.db.types import utcnow
 from app.models import (
     AgentConversation,
@@ -37,7 +38,7 @@ from app.schemas.revision import (
     RevisionPreview,
     RevisionRead,
 )
-from app.services import history, renders, sessions, tracks, workspace
+from app.services import buses, history, renders, sessions, tracks, workspace
 
 # Integrated loudness under this is silence with noise; matching to it means nothing.
 SILENCE_LUFS = -69.0
@@ -245,6 +246,9 @@ def restore(
     master_effects = dump_chain(parse_chain(state["master"]["effects"]))
     chains = [dump_chain(parse_chain(item["effects"])) for item, _ in wanted]
 
+    restored_buses = dump(parse_buses(state.get("buses")))
+    routing = [dump(parse_sends(item.get("sends"))) for item, _ in wanted]
+
     title = revision.label or revision.summary
     moved: list[tuple[Path, Path]] = []
     try:
@@ -258,7 +262,7 @@ def restore(
             sessions.bump_revision(db, session, expected_revision)
             folder = tracks.originals_dir(project)
             keep = set()
-            for (item, path), chain in zip(wanted, chains, strict=True):
+            for (item, path), chain, sends in zip(wanted, chains, routing, strict=True):
                 keep.add(item["stored_filename"])
                 if path.parent != folder.resolve():
                     target = folder / item["stored_filename"]
@@ -270,10 +274,15 @@ def restore(
                     track = Track(**{name: item[name] for name in history.SOURCE_FIELDS})
                     session.tracks.append(track)
                 for name in history.SETTING_FIELDS:
-                    setattr(track, name, chain if name == "effects" else item[name])
+                    value = {"effects": chain, "sends": sends}.get(name)
+                    if value is None:
+                        value = history.setting(item, name)
+                    setattr(track, name, value)
             for stored, track in existing.items():
                 if stored not in keep:
                     session.tracks.remove(track)
+            session.buses = restored_buses
+            buses.drop_missing(session)
             session.master_gain_db = state["master"]["gain_db"]
             session.master_effects = master_effects
             for name, value in state["format"].items():

@@ -86,11 +86,19 @@ def _short(text: str, limit: int = REQUEST_CHARS) -> str:
 def describe_change(change: dict[str, Any]) -> str:
     """One line about a session change made by a tool, from its arguments."""
     tool = str(change.get("tool"))
-    where = change.get("track") or "master bus"
+    where = change.get("track") or (f"bus {change['bus']}" if change.get("bus") else "master bus")
     args = {
         k: v
         for k, v in (change.get("arguments") or {}).items()
-        if k not in ("project_id", "session_id", "track_id", "expected_revision", "effect_type")
+        if k
+        not in (
+            "project_id",
+            "session_id",
+            "track_id",
+            "bus_id",
+            "expected_revision",
+            "effect_type",
+        )
         and v is not None
     }
     if tool == "set_track_gain":
@@ -101,6 +109,18 @@ def describe_change(change: dict[str, Any]) -> str:
         return f"{where}: {'muted' if args.get('mute') else 'unmuted'}"
     if tool == "set_track_solo":
         return f"{where}: {'soloed' if args.get('solo') else 'solo off'}"
+    if tool == "create_bus":
+        return f"new bus {args.get('name')}"
+    if tool == "remove_bus":
+        return f"{where}: removed"
+    if tool == "update_bus":
+        return f"{where}: {_settings(args)}"
+    if tool == "set_track_output":
+        return f"{where}: output to {change.get('bus') or 'the master'}"
+    if tool == "set_track_send":
+        if args.get("remove"):
+            return f"{where}: removed send to {change.get('bus')}"
+        return f"{where}: send to {change.get('bus')} at {args.get('level_db', -12):+g} dB"
     if tool == "apply_eq":
         bands = ", ".join(
             f"{b.get('gain_db', 0):+g} dB at {b.get('frequency_hz', 1000):g} Hz"

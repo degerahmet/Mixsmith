@@ -282,6 +282,8 @@ SAFE_RANGES: dict[str, dict[str, tuple[float, float]]] = {
     },
     "apply_sidechain": {"max_reduction_db": (0.0, 18.0)},
     "set_track_gain": {"gain_db": (-60.0, 12.0)},
+    "update_bus": {"gain_db": (-60.0, 12.0)},
+    "set_track_send": {"level_db": (-60.0, 6.0)},
     # Mastering moves are small. "bands" is a list, so every band's gain is checked.
     "update_mastering_effect": {
         "changes.bands.gain_db": (-6.0, 6.0),

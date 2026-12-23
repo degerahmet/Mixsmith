@@ -20,11 +20,12 @@ from sqlalchemy.orm import Session
 
 from app.audio import analysis, dsp, io, mixer, waveform
 from app.audio.effects import Effect, dump_chain, parse_chain
+from app.audio.routing import Send, dump, parse_buses, parse_sends
 from app.audio.types import AudioError
 from app.core.config import settings
 from app.db.types import utcnow
 from app.models import AudioSession, Project, Track
-from app.services import sessions, workspace
+from app.services import buses, sessions, workspace
 
 _CHUNK = 1 << 20
 _UNSAFE = re.compile(r"[^A-Za-z0-9._ -]+")
@@ -53,6 +54,9 @@ class Upload:
     mute: bool = False
     solo: bool = False
     effects: list[Effect] = field(default_factory=list)
+    # Buses of the session, when the file takes the place of a track that is routed.
+    output_bus: str | None = None
+    sends: list[Send] = field(default_factory=list)
 
 
 def originals_dir(project: Project) -> Path:
@@ -215,6 +219,8 @@ def import_tracks(
                 mute=upload.mute,
                 solo=upload.solo,
                 effects=dump_chain(upload.effects),
+                output_bus=upload.output_bus,
+                sends=dump(upload.sends),
             )
             peaks_file = waveform_path(project, track)
             peaks_file.parent.mkdir(parents=True, exist_ok=True)
@@ -270,6 +276,11 @@ def update_track(
     """Change mixer settings. With ``expected_revision``, refuse if the session moved on."""
     if "effects" in changes:
         changes["effects"] = dump_chain(parse_chain(changes["effects"]))
+    if "output_bus" in changes or "sends" in changes:
+        sends = parse_sends(changes.get("sends", track.sends))
+        output = changes.get("output_bus", track.output_bus)
+        buses.check_routing(track.session, None if output is None else str(output), sends)
+        changes["sends"] = dump(sends)
     sessions.bump_revision(db, track.session, expected_revision)
     for name, value in changes.items():
         setattr(track, name, value)
@@ -341,12 +352,13 @@ def set_master(
     workspace.write_metadata(project)
 
 
-MIX_SETTING_FIELDS = ("gain_db", "pan", "mute", "solo", "effects")
+MIX_SETTING_FIELDS = ("gain_db", "pan", "mute", "solo", "effects", "output_bus", "sends")
 
 
 def capture_mix_settings(session: AudioSession) -> dict[str, Any]:
-    """The session's mixer settings (track faders, pans, mute, solo, chains, and the master
-    bus) at its current revision, as plain JSON. ``restore_mix_settings`` puts them back."""
+    """The session's mixer settings (track faders, pans, mute, solo, chains, routing, buses,
+    and the master bus) at its current revision, as plain JSON. ``restore_mix_settings``
+    puts them back."""
     return {
         "session_id": session.id,
         "revision": session.revision,
@@ -354,6 +366,7 @@ def capture_mix_settings(session: AudioSession) -> dict[str, Any]:
             "gain_db": session.master_gain_db,
             "effects": list(session.master_effects or []),
         },
+        "buses": list(session.buses or []),
         "tracks": {
             str(track.id): {name: getattr(track, name) for name in MIX_SETTING_FIELDS}
             for track in session.tracks
@@ -385,11 +398,15 @@ def restore_mix_settings(
     }
     for _, values in track_values.values():
         values["effects"] = dump_chain(parse_chain(values.get("effects", [])))
+    saved_buses = dump(parse_buses(snapshot["buses"])) if "buses" in snapshot else None
     revision = sessions.bump_revision(db, session, expected_revision)
     for track, values in track_values.values():
         for name in MIX_SETTING_FIELDS:
             if name in values:
                 setattr(track, name, values[name])
+    if saved_buses is not None:
+        session.buses = saved_buses
+        buses.drop_missing(session)
     session.master_gain_db = float(master.get("gain_db", session.master_gain_db))
     session.master_effects = master_effects
     project.updated_at = utcnow()
@@ -422,13 +439,16 @@ def mix_track(project: Project, track: Track) -> mixer.MixTrack:
         solo=track.solo,
         effects=tuple(parse_chain(track.effects)),
         key=track.stored_filename,
+        output_bus=track.output_bus,
+        sends=tuple(parse_sends(track.sends)),
     )
 
 
 def analyze_track(
     db: Session, project: Project, track: Track, *, processed: bool = False, refresh: bool = False
 ) -> analysis.AnalysisReport:
-    """Analyze a track's original file (cached), or the track after its chain, gain, and pan.
+    """Analyze a track's original file (cached), or the track after its chain, gain, and pan
+    (before any bus).
 
     The original never changes, so its report is stored on the track. Processed reports
     depend on settings that do change, so they are computed on every call.

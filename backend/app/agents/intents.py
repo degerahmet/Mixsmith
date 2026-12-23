@@ -79,6 +79,14 @@ CHANGE_WORDS = re.compile(
     r"improve|change|adjust|dial|filter|high-?pass|low-?pass|gate|de-?ess|thicken|duck|side-?chain)\b"
 )
 
+# Buses, groups, and sends.
+ROUTING = re.compile(
+    r"\bbus(?:es|ses)?\b|\bgroup(?:s|ed|ing)?\b|\bsends?\b(?! me)|\b(?:fx|effect) returns?\b|"
+    r"\bparallel\b|\brout(?:e|es|ed|ing)\b|\b(?:shared|same) (?:reverb|delay)\b"
+)
+ROUTE_WORDS = re.compile(r"\b(?:create|group|route|send|put|move|delete)\b")
+TO_MASTER = re.compile(r"\b(?:to|into) (?:the )?master\b")
+
 MIX_NOUN = re.compile(r"\b(?:the|my|this|a|final|current) (?:mix|master)\b")
 
 # Skills for one kind of source or goal. One or two of them replace the general mixing skill
@@ -155,6 +163,9 @@ TURKISH: tuple[tuple[str, str], ...] = (
     (r"\bkulüp\w*|\bkulüb\w*", "club"),
     (r"\bteslim\w*", "delivery"),
     (r"\btıslama\w*|\bs harf\w*|\bs ses\w*", "sibilance"),
+    (r"\bgrup(?:la|ta|a|lar|u)?\w*", "group"),
+    (r"\bortak (?:bir )?(?:reverb|delay|yankı)\w*", "shared reverb"),
+    (r"\bgönder\w*|\byönlendir\w*", "send"),
     (r"\byankı\w*|\beko\w*", "echo"),
     (r"\böğret\w*|\böğren\w*|\badım adım\b", "teach"),
     (r"\bmiks\w*", "mix"),
@@ -289,14 +300,17 @@ def detect(
     # "Export the mix": here "mix" names the audio, it does not ask for mixing.
     verbs = MIX_NOUN.sub(" ", text)
     asks_for_change = bool(CHANGE_WORDS.search(verbs) or ACTION.search(verbs))
+    routing = bool(ROUTING.search(text))
+    asks_for_change = asks_for_change or (routing and bool(ROUTE_WORDS.search(text)))
     wants_change = asks_for_change and (not question or bool(REQUEST.search(text)))
     if ADVICE.search(text) or NO_CHANGES.search(text):
         wants_change = False
         reasons.append("asked for advice or analysis only")
 
     vocal = bool(VOCAL.search(text))
-    mastering = bool(MASTERING.search(text))
-    mixing = bool(MIXING.search(verbs))
+    # In "route the bass to the master", the master is only a destination.
+    mastering = bool(MASTERING.search(TO_MASTER.sub(" ", text) if routing else text))
+    mixing = bool(MIXING.search(verbs)) or (routing and asks_for_change)
     if REVISION.search(text):
         found.append("revision_management")
     if EXPORT.search(text):

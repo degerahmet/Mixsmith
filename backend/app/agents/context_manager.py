@@ -19,20 +19,27 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.base import AgentError, HistoryMessage
-from app.agents.context import SessionFacts, TrackFacts, chain_summary, estimate_tokens
+from app.agents.context import (
+    SessionFacts,
+    TrackFacts,
+    bus_summaries,
+    chain_summary,
+    clean_label,
+    estimate_tokens,
+    routing_summary,
+)
 from app.agents.executor import analysis_metrics
 from app.agents.intents import IntentResult
 from app.agents.memory import Summary, extend
 from app.agents.prompts import system_prompt
 from app.agents.skills import Skill
 from app.agents.tool_selection import core_only
-from app.agents.toolbox import compact_tool
+from app.agents.toolbox import BUS_TOOLS, compact_tool
 from app.models import AudioSession, Render, Track
 from app.tools.registry import ToolRegistry
 
 MAX_LEVEL = 3
 SUMMARY_TOKENS = 400
-MAX_NAME = 80
 MAX_LOST = 8
 TRACK_METRICS = ("integrated_lufs", "true_peak_dbtp", "sample_peak_dbfs", "crest_factor_db")
 MIX_METRICS = (*TRACK_METRICS, "loudness_range_lu", "correlation", "clipping")
@@ -96,13 +103,6 @@ class BuiltContext:
     dropped: list[str]
 
 
-def clean_label(value: str) -> str:
-    """A name as one short line without control characters. Names are untrusted input."""
-    text = "".join(c if c.isprintable() else " " for c in value)
-    text = " ".join(text.split())
-    return text if len(text) <= MAX_NAME else text[: MAX_NAME - 3] + "..."
-
-
 def load_measurements(db: Session, facts: SessionFacts) -> dict[str, Any]:
     """Measurements that exist already: cached analyses of the originals, and the newest
     render of the session's current revision. Nothing is measured here."""
@@ -153,6 +153,7 @@ def project_state(data: ContextInput, level: int) -> dict[str, Any]:
             entry["solo"] = True
         if track.effects:
             entry["effects"] = chain_summary(track.effects, short=level >= 3)
+        entry |= routing_summary(track)
         if track.id in measured and level < 3:
             entry["original"] = measured[track.id]
         return entry
@@ -183,6 +184,8 @@ def project_state(data: ContextInput, level: int) -> dict[str, Any]:
             "measured": data.measurements.get("mix"),
         },
     }
+    if facts.buses:
+        state["buses"] = bus_summaries(facts, short=level >= 3)
     if facts.imported_from:
         state["imported"] = {
             "from": clean_label(facts.imported_from),
@@ -219,7 +222,10 @@ def _context_text(data: ContextInput, level: int, summary: Summary | None) -> st
 
 
 def _tool_tokens(registry: ToolRegistry, names: list[str]) -> int:
-    return sum(estimate_tokens(json.dumps(compact_tool(registry.get(name)))) for name in names)
+    buses = not set(names).isdisjoint(BUS_TOOLS)
+    return sum(
+        estimate_tokens(json.dumps(compact_tool(registry.get(name), buses=buses))) for name in names
+    )
 
 
 def _message_tokens(content: str) -> int:

@@ -4,8 +4,9 @@ import { useMasterActivity, useTrackActivity } from "../../audio/activity";
 import type { Level } from "../../audio/engine";
 import { formatDb, formatPan } from "../../audio/format";
 import { usePlaybackState } from "../../audio/playback";
-import type { Effect, MasterBus, Track, TrackUpdate } from "../../api/types";
+import type { Bus, BusUpdate, Effect, MasterBus, Track, TrackUpdate } from "../../api/types";
 import { CATEGORY_LABELS, type TrackColorInfo, trackStyle } from "../../design/trackColors";
+import { IconButton } from "../ui/Button";
 import { Slider } from "../ui/Controls";
 import { Icon } from "../ui/Icon";
 import { Knob } from "../ui/Knob";
@@ -62,8 +63,12 @@ function EffectsBadge({
   );
 }
 
+/** What the effects panel can edit: a track by id, a bus, or the master bus. */
+export type EffectsTarget = number | `bus:${string}` | "master";
+
 interface MixerProps {
   tracks: Track[];
+  buses: Bus[];
   colorOf: (track: Track) => TrackColorInfo;
   master: MasterBus | undefined;
   selectedId: number | undefined;
@@ -73,10 +78,12 @@ interface MixerProps {
   onSelect: (id: number) => void;
   onPreviewTrack: (id: number, changes: TrackUpdate) => void;
   onCommitTrack: (id: number, changes: TrackUpdate) => void;
+  onPreviewBus: (id: string, changes: BusUpdate) => void;
+  onCommitBus: (id: string, changes: BusUpdate) => void;
+  onAddBus: () => void;
   onPreviewMaster: (gainDb: number) => void;
   onCommitMaster: (gainDb: number) => void;
-  /** Open the effect chain of a track (or the master bus with `"master"`). */
-  onOpenEffects: (target: number | "master") => void;
+  onOpenEffects: (target: EffectsTarget) => void;
   /** Track ids an assistant run is processing right now. */
   processingIds?: ReadonlySet<number>;
 }
@@ -92,7 +99,7 @@ interface StripProps {
   onSelect: (id: number) => void;
   onPreviewTrack: (id: number, changes: TrackUpdate) => void;
   onCommitTrack: (id: number, changes: TrackUpdate) => void;
-  onOpenEffects: (target: number | "master") => void;
+  onOpenEffects: (target: EffectsTarget) => void;
 }
 
 function ChannelStrip({
@@ -213,6 +220,68 @@ function ChannelStrip({
   );
 }
 
+function BusStrip({
+  bus,
+  feeds,
+  onPreviewBus,
+  onCommitBus,
+  onOpenEffects,
+}: {
+  bus: Bus;
+  /** How many tracks go through the bus or send to it. */
+  feeds: number;
+} & Pick<MixerProps, "onPreviewBus" | "onCommitBus" | "onOpenEffects">) {
+  return (
+    <div
+      className="strip strip-bus"
+      role="group"
+      aria-label={`${bus.name} bus strip`}
+      data-muted={bus.mute || undefined}
+    >
+      <span className="strip-name strip-name-static" title={bus.name}>
+        <Icon name="layers" size={14} />
+        <span className="strip-name-text">{bus.name}</span>
+      </span>
+      <div className="strip-pan strip-bus-feeds">
+        {feeds} {feeds === 1 ? "track" : "tracks"}
+      </div>
+      <div className="strip-body">
+        <Slider
+          className="strip-fader"
+          label={`${bus.name} bus gain`}
+          orientation="vertical"
+          value={bus.gain_db}
+          min={-60}
+          max={12}
+          step={0.1}
+          defaultValue={0}
+          origin={0}
+          format={formatGain}
+          onPreview={(gain_db) => onPreviewBus(bus.id, { gain_db })}
+          onCommit={(gain_db) => onCommitBus(bus.id, { gain_db })}
+        />
+      </div>
+      <div className="strip-toggles">
+        <button
+          type="button"
+          className="toggle toggle-mute"
+          aria-pressed={bus.mute}
+          aria-label={`Mute ${bus.name} bus`}
+          title={bus.mute ? "Unmute" : "Mute"}
+          onClick={() => onCommitBus(bus.id, { mute: !bus.mute })}
+        >
+          M
+        </button>
+        <EffectsBadge
+          name={`${bus.name} bus`}
+          effects={bus.effects}
+          onClick={() => onOpenEffects(`bus:${bus.id}`)}
+        />
+      </div>
+    </div>
+  );
+}
+
 function MasterStrip({
   master,
   playing,
@@ -272,6 +341,7 @@ function MasterStrip({
  */
 export function Mixer({
   tracks,
+  buses,
   colorOf,
   master,
   selectedId,
@@ -281,6 +351,9 @@ export function Mixer({
   onSelect,
   onPreviewTrack,
   onCommitTrack,
+  onPreviewBus,
+  onCommitBus,
+  onAddBus,
   onPreviewMaster,
   onCommitMaster,
   onOpenEffects,
@@ -314,6 +387,26 @@ export function Mixer({
             onOpenEffects={onOpenEffects}
           />
         ))}
+        {buses.map((bus) => (
+          <BusStrip
+            key={bus.id}
+            bus={bus}
+            feeds={
+              tracks.filter(
+                (track) =>
+                  track.output_bus === bus.id || track.sends.some((send) => send.bus === bus.id),
+              ).length
+            }
+            onPreviewBus={onPreviewBus}
+            onCommitBus={onCommitBus}
+            onOpenEffects={onOpenEffects}
+          />
+        ))}
+        {tracks.length > 0 && (
+          <div className="strip-add">
+            <IconButton icon="plus" label="Add bus" onClick={onAddBus} />
+          </div>
+        )}
         <MasterStrip
           master={master}
           playing={playing}
