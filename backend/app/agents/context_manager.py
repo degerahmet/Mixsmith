@@ -186,6 +186,8 @@ def project_state(data: ContextInput, level: int) -> dict[str, Any]:
     }
     if facts.buses:
         state["buses"] = bus_summaries(facts, short=level >= 3)
+    if facts.song and level < 3:
+        state["song"] = facts.song
     if facts.imported_from:
         state["imported"] = {
             "from": clean_label(facts.imported_from),

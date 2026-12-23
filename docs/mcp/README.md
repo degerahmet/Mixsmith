@@ -41,6 +41,7 @@ and [mcp.json](mcp.json) (clients that use the `mcpServers` JSON format).
 | `list_tracks` | no | Tracks in mixer order and the session revision |
 | `analyze_track` | no | Loudness, peaks, dynamics, spectrum, clipping, stereo, and silence of the original or processed track |
 | `analyze_mix` | no | Renders the mix in memory and analyzes it |
+| `analyze_structure` | no | Estimates tempo, key, and song sections, and returns the user's own sections if there are any |
 | `analyze_reference` | no | Analyzes a file in `references/` |
 | `detect_frequency_masking` | no | Bands where tracks compete |
 | `set_track_gain` / `_pan` / `_mute` / `_solo` | settings | Mixer settings |

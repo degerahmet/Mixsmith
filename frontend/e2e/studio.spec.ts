@@ -246,3 +246,41 @@ test("a bus groups tracks, takes a send, and lets go of both when removed", asyn
     { output_bus: null, sends: [] },
   ]);
 });
+
+test("song sections are found, renamed, split, and shown on the timeline", async ({
+  page,
+  request,
+}) => {
+  const project = await createProject(request, "Song test", [{ name: "lead", hz: 440 }], 20);
+  await page.goto(`/studio/${project.id}`);
+  await page.getByRole("tab", { name: "Analysis" }).click();
+  await page.getByRole("tab", { name: "Song" }).click();
+  await page.getByRole("button", { name: "Find tempo, key, and sections" }).click();
+  // One steady tone has no beat, and saying so beats inventing a tempo.
+  await expect(page.getByText("No steady beat found")).toBeVisible();
+
+  const name = page.getByLabel("Name of section 1");
+  await expect(name).toHaveValue("A");
+  await name.fill("Verse");
+  await name.press("Enter");
+  await expect(page.locator(".ruler-section")).toHaveText(["Verse"]);
+
+  const ruler = (await page.locator(".ruler-lane").boundingBox())!;
+  const marker = (await page.locator(".ruler-section").boundingBox())!;
+  await page.mouse.click(marker.x + marker.width / 2, ruler.y + ruler.height - 6);
+  await page.getByRole("button", { name: "Split at playhead" }).click();
+  await expect(page.locator(".ruler-section")).toHaveText(["Verse", "Verse 2"]);
+  const start = page.getByLabel("Start of Verse 2 in seconds");
+  await start.fill("12");
+  await start.press("Enter");
+
+  await page.reload();
+  await expect(page.locator(".ruler-section")).toHaveText(["Verse", "Verse 2"]);
+  const saved = await request.get(
+    `/api/projects/${project.id}/sessions/${project.sessionId}/structure`,
+  );
+  expect(((await saved.json()) as { sections: unknown }).sections).toEqual([
+    { name: "Verse", start_seconds: 0, end_seconds: 12 },
+    { name: "Verse 2", start_seconds: 12, end_seconds: 20 },
+  ]);
+});

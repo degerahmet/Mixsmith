@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { formatDb, formatHz, formatTime } from "../../audio/format";
 import { errorMessage } from "../../api/client";
@@ -192,6 +192,8 @@ interface AnalysisPanelProps {
   mixRender: Render | undefined;
   activeMixRender: Render | undefined;
   analyzeError: Error | null;
+  /** What the Song tab shows. */
+  song: ReactNode;
   onAnalyzeMix: () => void;
 }
 
@@ -205,8 +207,9 @@ export function AnalysisPanel({
   activeMixRender,
   analyzeError,
   onAnalyzeMix,
+  song,
 }: AnalysisPanelProps) {
-  const [tab, setTab] = useState<"track" | "mix">("track");
+  const [tab, setTab] = useState<"track" | "mix" | "song">("track");
 
   return (
     <div className="analysis">
@@ -219,6 +222,7 @@ export function AnalysisPanel({
         items={[
           { value: "track", label: "Track", icon: "audio-lines" },
           { value: "mix", label: "Mix", icon: "headphones" },
+          { value: "song", label: "Song", icon: "music" },
         ]}
       >
         <TabPanel value="track" className="analysis-body">
@@ -282,6 +286,9 @@ export function AnalysisPanel({
               </EmptyState>
             )
           )}
+        </TabPanel>
+        <TabPanel value="song" className="analysis-body">
+          {song}
         </TabPanel>
       </Tabs>
     </div>

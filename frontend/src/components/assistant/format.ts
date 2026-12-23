@@ -200,6 +200,8 @@ export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
       return view("Analyzed a track", "activity");
     case "analyze_mix":
       return view("Analyzed the mix", "activity");
+    case "analyze_structure":
+      return view("Estimated tempo, key, and sections", "music");
     case "analyze_reference":
       return view(
         `Analyzed reference ${typeof args.file_name === "string" ? args.file_name : ""}`.trim(),

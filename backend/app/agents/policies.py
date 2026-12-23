@@ -181,6 +181,7 @@ HEAVY_TOOLS = frozenset(
     {
         "analyze_track",
         "analyze_mix",
+        "analyze_structure",
         "analyze_reference",
         "detect_frequency_masking",
         "render_preview",

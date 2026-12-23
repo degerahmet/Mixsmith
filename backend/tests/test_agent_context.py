@@ -261,6 +261,17 @@ def test_bus_tools_follow_the_words_and_the_session(facts: SessionFacts) -> None
     assert state["buses"][0]["name"] == "Glue"
 
 
+def test_structure_tool_follows_the_words(facts: SessionFacts) -> None:
+    for message in ("What key is this song in?", "Şarkının temposu ne?", "Make the chorus louder"):
+        assert "analyze_structure" in tools_for(message, facts), message
+    for message in ("Make the vocals warmer", "Add a chorus effect to the guitar"):
+        assert "analyze_structure" not in tools_for(message, facts), message
+    song = {"estimated_tempo_bpm": 96.0, "estimated_key": "A minor", "sections": {"A": [0, 10]}}
+    named = replace(facts, song=song)
+    assert project_state(context_input(named, "Hi"), 0)["song"] == song
+    assert "song" not in project_state(context_input(facts, "Hi"), 0)
+
+
 def test_small_schemas_hide_what_mixsmith_fills_in() -> None:
     tool = compact_tool(REGISTRY.get("apply_eq"))["function"]
     assert "track_id" in tool["parameters"]["properties"]

@@ -1,7 +1,7 @@
 ---
 name: arrangement-analysis
 description: Find which parts compete for the same frequencies, and tell apart mix problems from arrangement problems. Use for masking, clashing, crowded, or busy mixes.
-allowed-tools: get_session list_tracks get_track_details detect_frequency_masking analyze_track analyze_mix
+allowed-tools: get_session list_tracks get_track_details detect_frequency_masking analyze_structure analyze_track analyze_mix
 metadata:
   title: Arrangement and frequency conflicts
   version: "1"
@@ -30,6 +30,7 @@ All audible tracks with their roles, start offsets, faders, and pan.
 
 ## Principles
 
+- Tempo, key, and sections are estimates. Say so, and offer the alternatives the tool gives.
 - Overlap is not always a problem: layers may be meant to blend.
 - When three or more parts share a band all the time, EQ only moves the problem.
 - The arrangement belongs to the musician. Offer it as an idea, never as a correction.

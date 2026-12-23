@@ -1,6 +1,7 @@
 """Request and response models for tracks, the master bus, analysis, and renders."""
 
 from datetime import datetime
+from itertools import pairwise
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -9,6 +10,7 @@ from app.audio.analysis import AnalysisReport
 from app.audio.effects import EffectChain
 from app.audio.io import AudioFormat, WriteFormat
 from app.audio.routing import MAX_BUSES, Send
+from app.audio.structure import NamedSection, SongStructure
 from app.schemas.project import NAME_MAX, BitDepth, SampleRate
 
 ROLE_MAX = 50
@@ -155,6 +157,35 @@ class BusUpdate(BaseModel):
         if value is None:
             raise ValueError("Cannot be null")
         return value
+
+
+class SectionsUpdate(BaseModel):
+    """All sections in time order. An empty list goes back to the estimated ones."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sections: list[NamedSection] = Field(max_length=100)
+
+    @field_validator("sections")
+    @classmethod
+    def in_order(cls, value: list[NamedSection]) -> list[NamedSection]:
+        for section in value:
+            if section.end_seconds <= section.start_seconds:
+                raise ValueError(f"{section.name} ends before it starts")
+        for before, after in pairwise(value):
+            if after.start_seconds < before.end_seconds:
+                raise ValueError(f"{after.name} starts before {before.name} ends")
+        if len({section.name.casefold() for section in value}) != len(value):
+            raise ValueError("Two sections have the same name")
+        return value
+
+
+class StructureRead(BaseModel):
+    # None until it was asked for, or after the tracks changed.
+    estimate: SongStructure | None
+    # The user's sections, or the estimated ones with plain names.
+    sections: list[NamedSection]
+    edited: bool
 
 
 class RenderCreate(BaseModel):

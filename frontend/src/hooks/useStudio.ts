@@ -1,18 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  analyzeStructure,
   createBus,
   createRender,
   deleteBus,
   deleteTrack,
   getMasking,
   getMaster,
+  getStructure,
   getTrackAnalysis,
   getWaveform,
   importTracks,
   listBuses,
   listRenders,
   listTracks,
+  saveSections,
   updateBus,
   updateMaster,
   updateTrack,
@@ -22,7 +25,9 @@ import type {
   BusUpdate,
   MasterBus,
   MasterBusInput,
+  NamedSection,
   RenderInput,
+  StructureRead,
   Track,
   TrackUpdate,
 } from "../api/types";
@@ -36,6 +41,8 @@ const masterKey = (projectId: string, sessionId: number) =>
   [...sessionKey(projectId, sessionId), "master"] as const;
 const busesKey = (projectId: string, sessionId: number) =>
   [...sessionKey(projectId, sessionId), "buses"] as const;
+const structureKey = (projectId: string, sessionId: number) =>
+  [...sessionKey(projectId, sessionId), "structure"] as const;
 const rendersKey = (projectId: string, sessionId: number) =>
   [...sessionKey(projectId, sessionId), "renders"] as const;
 
@@ -158,6 +165,41 @@ export function useUpdateMaster(projectId: string, sessionId: number) {
     error: mutation.error,
     isPending: mutation.isPending,
   };
+}
+
+/** Tempo, key, and sections. Reading them never starts an analysis. */
+export function useStructure(projectId: string, sessionId: number) {
+  return useQuery({
+    queryKey: structureKey(projectId, sessionId),
+    queryFn: ({ signal }) => getStructure(projectId, sessionId, signal),
+  });
+}
+
+export function useAnalyzeStructure(projectId: string, sessionId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => analyzeStructure(projectId, sessionId),
+    onSuccess: (data) => queryClient.setQueryData(structureKey(projectId, sessionId), data),
+  });
+}
+
+/** Save the user's sections. They show at once; an empty list goes back to the estimate. */
+export function useSaveSections(projectId: string, sessionId: number) {
+  const queryClient = useQueryClient();
+  const key = structureKey(projectId, sessionId);
+  return useMutation({
+    mutationFn: (sections: NamedSection[]) => saveSections(projectId, sessionId, sections),
+    onMutate: async (sections) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      if (sections.length === 0) return;
+      queryClient.setQueryData<StructureRead>(
+        key,
+        (data) => data && { ...data, sections, edited: true },
+      );
+    },
+    onSuccess: (data) => queryClient.setQueryData(key, data),
+    onError: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
 }
 
 export function useBuses(projectId: string, sessionId: number) {

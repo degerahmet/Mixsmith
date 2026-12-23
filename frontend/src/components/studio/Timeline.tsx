@@ -20,7 +20,7 @@ import { usePlaybackController, usePlaybackState } from "../../audio/playback";
 import { formatTime } from "../../audio/format";
 import { useAnimationFrame } from "../../audio/usePlayback";
 import { errorMessage } from "../../api/client";
-import type { Track, TrackUpdate, WaveformPeaks } from "../../api/types";
+import type { NamedSection, Track, TrackUpdate, WaveformPeaks } from "../../api/types";
 import { usePreferences } from "../../design/preferencesContext";
 import { type TrackColorInfo, trackStyle } from "../../design/trackColors";
 import { useWaveform } from "../../hooks/useStudio";
@@ -118,6 +118,28 @@ function Ruler({ duration, zoom, width }: { duration: number; zoom: number; widt
           </span>
         );
       })}
+    </div>
+  );
+}
+
+/** Names of the song's sections above the time marks. The Song panel lists them for editing. */
+function SectionMarkers({ sections, zoom }: { sections: NamedSection[]; zoom: number }) {
+  return (
+    <div className="ruler-sections" aria-hidden="true">
+      {sections.map((section, index) => (
+        <span
+          key={index}
+          className="ruler-section"
+          data-tone={index % 4}
+          title={section.name}
+          style={{
+            left: section.start_seconds * zoom,
+            width: Math.max(2, (section.end_seconds - section.start_seconds) * zoom - 2),
+          }}
+        >
+          {section.name}
+        </span>
+      ))}
     </div>
   );
 }
@@ -365,6 +387,7 @@ export function TimelineZoom({
 interface TimelineProps {
   projectId: string;
   tracks: Track[];
+  sections: NamedSection[];
   colorOf: (track: Track) => TrackColorInfo;
   engine: PlaybackEngine;
   snapshot: EngineSnapshot;
@@ -386,6 +409,7 @@ interface TimelineProps {
 export function Timeline({
   projectId,
   tracks,
+  sections,
   colorOf,
   engine,
   snapshot,
@@ -494,6 +518,7 @@ export function Timeline({
                 aria-hidden="true"
               />
             )}
+            {sections.length > 0 && <SectionMarkers sections={sections} zoom={zoom} />}
             <Ruler duration={duration} zoom={zoom} width={contentWidth} />
           </div>
         </div>

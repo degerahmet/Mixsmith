@@ -15,7 +15,7 @@ import { suggestions as buildSuggestions, type Suggestion } from "../audio/sugge
 import { useSessionPlayback } from "../audio/playback";
 import { AUDIO_ACCEPT, isAudioFileName } from "../api/audio";
 import { ApiError, errorMessage } from "../api/client";
-import type { Bus, ProjectDetail, Render, Track } from "../api/types";
+import type { Bus, NamedSection, ProjectDetail, Render, Track } from "../api/types";
 import { ErrorMessage, Loading } from "../components/Status";
 import { markOpened } from "../components/projects/recent";
 import { AnalysisPanel } from "../components/studio/AnalysisPanel";
@@ -25,6 +25,7 @@ import { EffectChain } from "../components/studio/EffectChain";
 import { type EffectsTarget, Mixer } from "../components/studio/Mixer";
 import { BusSettings, TrackRouting } from "../components/studio/Routing";
 import { SettingsDialog } from "../components/studio/SettingsDialog";
+import { SongPanel } from "../components/studio/SongPanel";
 import { StudioToolbar } from "../components/studio/StudioToolbar";
 import { Timeline, TimelineZoom } from "../components/studio/Timeline";
 import { useMediaQuery } from "../components/studio/workspace/useMediaQuery";
@@ -45,6 +46,7 @@ import {
   type GroupKey,
   type LayoutItemId,
   RULER_HEIGHT,
+  RULER_HEIGHT_SECTIONS,
   TRACK_ROW_HEIGHT,
 } from "../design/workspaceLayout";
 import { trackStyle, useTrackColors } from "../design/trackColors";
@@ -59,6 +61,7 @@ import {
   useMasking,
   useMaster,
   useRenders,
+  useStructure,
   useTrackAnalysis,
   useTracks,
   useUpdateBus,
@@ -72,6 +75,7 @@ const DEFAULT_ZOOM = 40;
 // Stable while loading, so effects that depend on the track list do not loop.
 const NO_TRACKS: Track[] = [];
 const NO_BUSES: Bus[] = [];
+const NO_SECTIONS: NamedSection[] = [];
 
 export function StudioPage() {
   const { projectId = "" } = useParams();
@@ -217,6 +221,8 @@ function SessionStudio({
     buses,
   );
   const updateTrack = useUpdateTrack(project.id, sessionId);
+  const sections = useStructure(project.id, sessionId).data?.sections ?? NO_SECTIONS;
+  const rulerHeight = sections.length > 0 ? RULER_HEIGHT_SECTIONS : RULER_HEIGHT;
   const updateBus = useUpdateBus(project.id, sessionId);
   const createBus = useCreateBus(project.id, sessionId);
   const deleteBus = useDeleteBus(project.id, sessionId);
@@ -476,13 +482,14 @@ function SessionStudio({
     <Timeline
       projectId={project.id}
       tracks={tracks}
+      sections={sections}
       colorOf={colorOf}
       engine={engine}
       snapshot={snapshot}
       zoom={zoom}
       selectedId={selected?.id}
       rowHeight={TRACK_ROW_HEIGHT}
-      rulerHeight={RULER_HEIGHT}
+      rulerHeight={rulerHeight}
       scrollRef={laneScroll}
       onScroll={onLaneScroll}
       onSelect={setSelectedId}
@@ -519,7 +526,7 @@ function SessionStudio({
         onPreviewTrack={updateTrack.preview}
         variant={variant}
         rowHeight={TRACK_ROW_HEIGHT}
-        headerHeight={RULER_HEIGHT}
+        headerHeight={rulerHeight}
         scrollRef={variant === "studio" ? channelScroll : undefined}
         onScroll={variant === "studio" ? onChannelScroll : undefined}
         processingIds={processingIds}
@@ -653,6 +660,9 @@ function SessionStudio({
           activeMixRender={activeMixRender}
           analyzeError={analyzeMix.error}
           onAnalyzeMix={() => analyzeMix.mutate({ kind: "preview" })}
+          song={
+            <SongPanel projectId={project.id} sessionId={sessionId} hasTracks={tracks.length > 0} />
+          }
         />
       </TabPanel>
       <TabPanel value="history" className="inspector-body">

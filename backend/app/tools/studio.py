@@ -39,7 +39,7 @@ from app.audio.routing import Bus, dump, parse_sends
 from app.models import AudioSession, Project, Render, Track
 from app.schemas.audio import MasterBus, RenderCreate, RenderKind, RenderStatus
 from app.schemas.project import ProjectSettings
-from app.services import buses, chains, mastering, references, renders, tracks, workspace
+from app.services import buses, chains, mastering, references, renders, structure, tracks, workspace
 from app.tools import mastering as mastering_tools
 from app.tools import models as m
 from app.tools.loading import (
@@ -257,6 +257,21 @@ def analyze_mix(ctx: ToolContext, args: m.AnalyzeMixInput) -> m.MixAnalysis:
             session_id=session.id,
             revision=session.revision,
             analysis=report,
+        )
+
+
+def analyze_structure(ctx: ToolContext, args: m.SessionInput) -> m.StructureResult:
+    with ctx.db() as db, service_errors():
+        project = load_project(ctx, db, args.project_id)
+        session = load_session(db, project, args.session_id)
+        estimate = structure.analyze(project, session)
+        return m.StructureResult(
+            project_id=project.id,
+            session_id=session.id,
+            tempo=estimate.tempo,
+            key=estimate.key,
+            sections=structure.sections(session, estimate),
+            sections_named_by_user=bool(session.sections),
         )
 
 
@@ -629,6 +644,7 @@ CATEGORIES: dict[str, ToolCategory] = {
     "get_track_details": "project",
     "analyze_track": "analysis",
     "analyze_mix": "analysis",
+    "analyze_structure": "analysis",
     "analyze_reference": "analysis",
     "detect_frequency_masking": "analysis",
     "get_mastering_metrics": "mastering",
@@ -722,6 +738,19 @@ def build_registry() -> ToolRegistry:
             input_model=m.AnalyzeMixInput,
             output_model=m.MixAnalysis,
             handler=analyze_mix,
+            read_only=True,
+            idempotent=True,
+        )
+    )
+    add(
+        ToolSpec(
+            name="analyze_structure",
+            title="Analyze song structure",
+            description="Estimate the song's tempo, key, and sections (start and end in "
+            "seconds). Estimates can be wrong: tempo by a factor of two, and a relative key.",
+            input_model=m.SessionInput,
+            output_model=m.StructureResult,
+            handler=analyze_structure,
             read_only=True,
             idempotent=True,
         )
