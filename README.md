@@ -4,6 +4,8 @@ A local-first AI mixing and mastering studio. Import a finished mix, stems, or a
 
 [![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 
+![The Mixsmith studio during playback: tracks, waveforms with song sections, mixer with live meters, effects, and an assistant change waiting for review](docs/images/studio.webp)
+
 > **Status: pre-release (0.1.0).** The features below work and are covered by automated tests with generated audio, a real browser, and simulated AI models. Not yet verified: real models on an 8 GB Mac, playback on slow machines, a wide range of real DAW projects, and listening tests. See the [release checklist](docs/release-checklist.md).
 
 ## Quickstart
@@ -32,6 +34,15 @@ docker compose up
 | http://localhost:8000/health | Health check with version |
 
 Codex CLI is not available inside the container. Ollama on your machine is.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| [![Mastering workspace](docs/images/mastering.webp)](docs/images/mastering.webp)<br>**Master.** Compare the original and the master at matched loudness, with measurements of both. | [![Agent Only view](docs/images/assistant.webp)](docs/images/assistant.webp)<br>**Ask.** A change by a local model, measured before and after. You keep or undo it. |
+| [![Version comparison](docs/images/versions.webp)](docs/images/versions.webp)<br>**Compare versions.** What changed between two versions, and how the measurements moved. | [![Home page](docs/images/home.webp)](docs/images/home.webp)<br>**Home.** Your projects, all on your machine. |
+
+Taken from the running app with its generated demo song. The assistant is `qwen3:4b` through Ollama.
 
 ## Features
 
