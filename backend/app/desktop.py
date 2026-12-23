@@ -12,7 +12,6 @@ has to set the environment first.
 
 import contextlib
 import json
-import logging
 import mimetypes
 import os
 import socket
@@ -20,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import webbrowser
 from collections.abc import Callable
@@ -40,8 +40,6 @@ PORTS = 20
 START_TIMEOUT_SECONDS = 120
 # Programs started from the Finder do not get the PATH of the shell.
 MAC_PATHS = ("/opt/homebrew/bin", "/usr/local/bin")
-
-logger = logging.getLogger(__name__)
 
 
 # Environment
@@ -235,7 +233,8 @@ class Studio:
             if not self._stopping:
                 self.error = "The studio stopped unexpectedly."
         except BaseException as error:  # SystemExit too: uvicorn ends that way.
-            logger.exception("The studio could not run")
+            # Not through logging: Alembic's configuration turns existing loggers off.
+            traceback.print_exc()
             self.error = str(error) or type(error).__name__
 
     def _serve(self) -> None:
