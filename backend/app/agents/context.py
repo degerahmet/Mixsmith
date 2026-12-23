@@ -23,7 +23,7 @@ from app.agents.schemas import AnalysisSummary, TaskClassification
 from app.audio.effects import parse_chain
 from app.models import AudioSession, Project
 from app.schemas.project import ProjectSettings
-from app.services import imports
+from app.services import imports, structure
 from app.services.preferences import prompt_lines
 from app.services.references import list_references
 from app.tools.registry import ToolSpec
@@ -86,6 +86,8 @@ class SessionFacts:
     master_effects: tuple[dict[str, Any], ...]
     # Each bus as stored: id, name, gain_db, mute, effects.
     buses: tuple[dict[str, Any], ...] = ()
+    # Tempo, key, and sections, if they were estimated or named before.
+    song: dict[str, Any] | None = None
     references: tuple[str, ...] = field(default_factory=tuple)
     # Confirmed lines of the Personal Sound Profile, strongest scope only.
     preferences: tuple[str, ...] = field(default_factory=tuple)
@@ -104,6 +106,22 @@ class SessionFacts:
     def audible_tracks(self) -> tuple[TrackFacts, ...]:
         soloed = [t for t in self.tracks if t.solo]
         return tuple(soloed) if soloed else tuple(t for t in self.tracks if not t.mute)
+
+
+def _song(project: Project, session: AudioSession) -> dict[str, Any] | None:
+    estimate = structure.cached(project, session)
+    sections = structure.sections(session, estimate)
+    if estimate is None and not sections:
+        return None
+    return {
+        "estimated_tempo_bpm": estimate.tempo.bpm if estimate and estimate.tempo else None,
+        "estimated_key": estimate.key.name if estimate and estimate.key else None,
+        # name: [start, end] in seconds
+        "sections": {
+            clean_label(s.name): [round(s.start_seconds, 1), round(s.end_seconds, 1)]
+            for s in sections
+        },
+    }
 
 
 def load_facts(db: Session, project_id: str, session_id: int | None) -> SessionFacts:
@@ -153,6 +171,7 @@ def load_facts(db: Session, project_id: str, session_id: int | None) -> SessionF
         master_gain_db=session.master_gain_db,
         master_effects=tuple(session.master_effects or []),
         buses=tuple(session.buses or []),
+        song=_song(project, session),
         references=references,
         preferences=tuple(prompt_lines(db, project)),
         imported_from=report.application if report and is_project else None,

@@ -89,6 +89,7 @@ def write_metadata(project: Project) -> None:
                 "bit_depth": session.bit_depth,
                 "tempo_bpm": session.tempo_bpm,
                 "buses": session.buses or [],
+                "sections": session.sections or [],
                 "master": {"gain_db": session.master_gain_db, "effects": session.master_effects},
                 "tracks": [
                     {

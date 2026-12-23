@@ -140,6 +140,13 @@ def compact_result(tool: str, data: dict[str, Any]) -> tuple[dict[str, Any], str
             f"{'clipping found' if metrics.get('clipping') else 'no clipping'}"
         )
         return {"scope": target, "revision": data.get("revision"), **metrics}, text
+    if tool == "analyze_structure":
+        tempo, key = data.get("tempo") or {}, data.get("key") or {}
+        compact = {k: data.get(k) for k in ("tempo", "key", "sections")}
+        return compact, (
+            f"about {tempo.get('bpm')} BPM, probably {key.get('name')}, "
+            f"{len(data.get('sections') or [])} section(s)"
+        )
     if tool == "detect_frequency_masking":
         pairs = (data.get("masking") or {}).get("pairs", [])
         top = [

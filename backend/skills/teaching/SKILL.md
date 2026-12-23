@@ -1,7 +1,7 @@
 ---
 name: teaching
 description: Explain what is done and why while working, in small steps a musician can repeat. Use when the user wants to learn, asks to be taught, or wants every step explained.
-allowed-tools: get_session get_track_details analyze_track analyze_mix
+allowed-tools: get_session get_track_details analyze_structure analyze_track analyze_mix
 metadata:
   title: Teaching mode
   version: "1"

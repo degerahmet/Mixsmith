@@ -1,7 +1,7 @@
 ---
 name: audio-analysis
 description: Measure tracks or the whole mix (loudness, true peak, dynamics, spectrum, stereo, clipping, masking) and explain the numbers. Use before any processing decision and whenever the user asks how a track or mix measures.
-allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking
+allowed-tools: get_session list_tracks get_track_details analyze_structure analyze_track analyze_mix detect_frequency_masking
 metadata:
   title: Audio analysis
   version: "1"
