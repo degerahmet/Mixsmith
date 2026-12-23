@@ -412,6 +412,7 @@ def mix_track(project: Project, track: Track) -> mixer.MixTrack:
         mute=track.mute,
         solo=track.solo,
         effects=tuple(parse_chain(track.effects)),
+        key=track.stored_filename,
     )
 
 
@@ -425,7 +426,11 @@ def analyze_track(
     """
     if processed:
         rate = track.session.sample_rate
-        return analysis.analyze(mixer.prepare_track(mix_track(project, track), rate), rate)
+        item = mix_track(project, track)
+        keys = mixer.sidechain_keys(
+            [item], [mix_track(project, other) for other in track.session.tracks], rate
+        )
+        return analysis.analyze(mixer.prepare_track(item, rate, keys=keys), rate)
     if track.analysis is not None and not refresh:
         return analysis.AnalysisReport.model_validate(track.analysis)
     audio, rate = io.load(track_path(project, track))
@@ -442,12 +447,14 @@ def session_masking(
     rate = session.sample_rate
     pairs = [(track, mix_track(project, track)) for track in session.tracks]
     playing = {id(item) for item in mixer.audible([item for _track, item in pairs])}
+    items = [item for _track, item in pairs]
+    keys = mixer.sidechain_keys(items if processed else [], items, rate)
     inputs = []
     for track, item in pairs:
         if id(item) not in playing:
             continue
         if processed:
-            audio = mixer.prepare_track(item, rate)
+            audio = mixer.prepare_track(item, rate, keys=keys)
         else:
             raw, source_rate = io.load(item.path)
             audio = dsp.resample(raw, source_rate, rate)

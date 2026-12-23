@@ -170,10 +170,17 @@ def describe_effect(effect: dict[str, Any]) -> str:
         return f"gain({effect.get('gain_db')}dB){off}"
     if kind == "reverb":
         return f"reverb(wet {effect.get('wet_level')}){off}"
-    if kind in ("deesser", "gate"):
+    if kind in ("deesser", "gate", "sidechain"):
         return f"{kind}({effect.get('threshold_db')}dB){off}"
     if kind == "delay":
         return f"delay({effect.get('time_ms')}ms wet {effect.get('wet_level')}){off}"
+    if kind == "multiband":
+        bands = ", ".join(
+            f"{band} {effect.get(f'{band}_threshold_db')}dB {effect.get(f'{band}_ratio')}:1 "
+            f"{effect.get(f'{band}_gain_db')}dB"
+            for band in ("low", "mid", "high")
+        )
+        return f"multiband({bands}){off}"
     if kind == "chorus":
         return f"chorus(mix {effect.get('mix')}){off}"
     if kind == "stereo_width":

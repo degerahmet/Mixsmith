@@ -26,9 +26,11 @@ from app.audio.effects import (
     HighPassEffect,
     LimiterEffect,
     LowPassEffect,
+    MultibandEffect,
     ParametricEQEffect,
     ReverbEffect,
     SaturationEffect,
+    SidechainEffect,
     StereoWidthEffect,
     parse_chain,
 )
@@ -350,6 +352,21 @@ def _apply(effect_model: type[Effect]) -> Any:
             return _effect_change(project, target, revision, index, "added", effect)
 
     return handler
+
+
+def apply_sidechain(ctx: ToolContext, args: m.ApplySidechainInput) -> m.EffectChange:
+    settings = args.model_dump(
+        exclude={"project_id", "expected_revision", "track_id", "source_track_id"}
+    )
+    with ctx.db() as db, service_errors():
+        project = load_project(ctx, db, args.project_id)
+        track = load_track(db, project, args.track_id)
+        source = load_track(db, project, args.source_track_id)
+        effect = SidechainEffect(source=source.stored_filename, **settings)
+        index, revision = chains.add_effect(
+            db, project, track, effect, expected_revision=args.expected_revision
+        )
+        return _effect_change(project, track, revision, index, "added", effect)
 
 
 def update_effect(ctx: ToolContext, args: m.UpdateEffectInput) -> m.EffectChange:
@@ -745,6 +762,13 @@ def build_registry() -> ToolRegistry:
             ChorusEffect,
             "a chorus (thickens and spreads the sound)",
         ),
+        (
+            "apply_multiband",
+            "Apply multiband compression",
+            m.ApplyMultibandInput,
+            MultibandEffect,
+            "a three-band compressor with a level for lows, mids, and highs",
+        ),
     )
     for name, title, effect_input, effect, what in effect_inputs:
         add(
@@ -759,6 +783,17 @@ def build_registry() -> ToolRegistry:
                 handler=_apply(cast(type[Effect], effect)),
             )
         )
+    add(
+        ToolSpec(
+            name="apply_sidechain",
+            title="Apply sidechain",
+            description="Turn track_id down while source_track_id plays, for example the bass "
+            "under the kick. Works on tracks only." + _CHANGE_NOTE,
+            input_model=m.ApplySidechainInput,
+            output_model=m.EffectChange,
+            handler=apply_sidechain,
+        )
+    )
     add(
         ToolSpec(
             name="update_effect",

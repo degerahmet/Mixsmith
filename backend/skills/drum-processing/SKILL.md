@@ -1,7 +1,7 @@
 ---
 name: drum-processing
 description: Shape kick, snare, toms, cymbals, and drum buses: punch, attack, sustain, bleed, and harsh cymbals. Use when the user talks about drums, percussion, or transients.
-allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_gain set_track_pan apply_eq apply_compression apply_highpass apply_saturation apply_reverb apply_gate update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_gain set_track_pan apply_eq apply_compression apply_highpass apply_saturation apply_reverb apply_gate apply_sidechain update_effect remove_effect render_preview
 metadata:
   title: Drums and transients
   version: "1"

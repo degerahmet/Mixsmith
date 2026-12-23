@@ -211,6 +211,10 @@ export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
       return view(`Added a gate${where}`, "gauge");
     case "apply_delay":
       return view(`Added a delay${where}`, "repeat");
+    case "apply_multiband":
+      return view(`Added multiband compression${where}`, "gauge");
+    case "apply_sidechain":
+      return view("Added a sidechain", "waves");
     case "apply_chorus":
       return view(`Added a chorus${where}`, "layers");
     case "get_track_details":

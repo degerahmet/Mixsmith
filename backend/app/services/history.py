@@ -158,7 +158,8 @@ def _effect_changes(who: str, before: list[Any], after: list[Any]) -> list[str]:
                 simple = [
                     f"{k.replace('_', ' ')} {_number(old.get(k))} → {_number(new[k])}"
                     for k in changed
-                    if not isinstance(new[k], (list, dict))
+                    # A sidechain's source is a file name, which means nothing to a reader.
+                    if not isinstance(new[k], (list, dict)) and k != "source"
                 ]
                 detail = ", ".join(simple[:3]) or ", ".join(k.replace("_", " ") for k in changed)
                 lines.append(f"{who}: {new['type']} {detail}")

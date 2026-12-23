@@ -27,6 +27,11 @@ HINTED = {
     "apply_chorus": re.compile(
         r"\bchorus (?:effect|on|to)\b|\b(?:a|some|add) chorus\b|\bthick\w*|\blush\w*|\bshimmer\w*"
     ),
+    "apply_multiband": re.compile(r"\bmulti-?band\b|\b(?:three|3)[- ]band\b"),
+    "apply_sidechain": re.compile(
+        r"\bside-?chain\w*|\bduck\w*|\bpump\w*|\bkick\b.*\b(?:bass|sub|808)\b|"
+        r"\b(?:bass|sub|808)\b.*\bkick\b"
+    ),
     "apply_stereo_width": re.compile(r"\bwid(?:e|er|en\w*|th)\b|\bnarrow\w*|\bstereo\b|\bmono\b"),
 }
 # Kept when the context is so small that most tools must go.

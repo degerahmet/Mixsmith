@@ -76,7 +76,7 @@ CHANGE_WORDS = re.compile(
     r"\b(make|set|raise|lower|increase|decrease|boost|cut|add|apply|remove|pan|mute|unmute|solo|"
     r"unsolo|compress|eq|limit|normali[sz]e|fix|reduce|turn|bring|tame|soften|tighten|widen|"
     r"brighten|warm|clean|balance|mix|master|give|push|pull|bypass|enable|disable|resolve|"
-    r"improve|change|adjust|dial|filter|high-?pass|low-?pass|gate|de-?ess|thicken)\b"
+    r"improve|change|adjust|dial|filter|high-?pass|low-?pass|gate|de-?ess|thicken|duck|side-?chain)\b"
 )
 
 MIX_NOUN = re.compile(r"\b(?:the|my|this|a|final|current) (?:mix|master)\b")
@@ -99,7 +99,10 @@ SPECIALISTS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"transients?)\b"
         ),
     ),
-    ("low-end", re.compile(r"\b(?:bass|sub|808s?|low[- ]?end|rumble|boom(?:y|ing))\b")),
+    (
+        "low-end",
+        re.compile(r"\b(?:side-?chain\w*|bass|sub|808s?|low[- ]?end|rumble|boom(?:y|ing))\b"),
+    ),
     ("guitar-processing", re.compile(r"\b(?:guitars?|gtrs?)\b")),
     ("keys-synths", re.compile(r"\b(?:keys|keyboards?|pianos?|synths?|pads?|organs?|rhodes)\b")),
     (

@@ -100,6 +100,13 @@ class MasterBus(BaseModel):
     gain_db: float = Field(default=0.0, ge=-96.0, le=24.0)
     effects: EffectChain = Field(default_factory=list)
 
+    @field_validator("effects")
+    @classmethod
+    def no_sidechain(cls, value: EffectChain) -> EffectChain:
+        if any(effect.type == "sidechain" for effect in value):
+            raise ValueError("A sidechain works on tracks, not on the master bus")
+        return value
+
 
 class RenderCreate(BaseModel):
     """Options for an offline render. Omitted values come from the session and project."""

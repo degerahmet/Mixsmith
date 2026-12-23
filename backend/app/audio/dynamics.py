@@ -1,4 +1,5 @@
-"""Level-dependent processing written in NumPy and SciPy: de-esser and gate.
+"""Level-dependent processing written in NumPy and SciPy: de-esser, gate,
+multiband compressor, and sidechain.
 
 Detectors work on short blocks instead of single samples, which keeps the state machines
 in Python fast enough for whole songs; the gain is interpolated between blocks, so it has
@@ -6,6 +7,7 @@ no steps. One gain is applied to every channel, so the stereo image does not mov
 """
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 from scipy import signal
@@ -74,11 +76,9 @@ def deess(
     if frames <= 16:
         return audio
     band = signal.sosfiltfilt(sos, audio.astype(np.float64), axis=-1)
-    level_db = 20.0 * np.log10(np.maximum(block_peaks(band), _FLOOR))
-    over = np.maximum(0.0, level_db - threshold_db)
-    if not over.any():
+    wanted = np.maximum(reduction(block_peaks(band), threshold_db, ratio), -max_reduction_db)
+    if not wanted.any():
         return audio
-    wanted = -np.minimum(over * (1.0 - 1.0 / ratio), max_reduction_db)
     gain = spread(follow(wanted, sample_rate, attack_ms, release_ms), frames)
     return as_buffer(audio + band * (gain - 1.0))
 
@@ -103,10 +103,7 @@ def gate(
     frames = audio.shape[1]
     if frames == 0 or reduction_db == 0:
         return audio
-    # A low note crosses zero for longer than one block, so look back over half a cycle.
-    look_back = max(1, round(_DETECTOR_MS / 1000.0 * sample_rate / BLOCK))
-    peaks = np.concatenate([np.zeros(look_back - 1), block_peaks(audio)])
-    peaks = np.lib.stride_tricks.sliding_window_view(peaks, look_back).max(axis=1)
+    peaks = held_peaks(audio, sample_rate)
     opens = peaks >= db_to_gain(threshold_db)
     stays = peaks >= db_to_gain(threshold_db - hysteresis_db)
     hold = round(hold_ms / 1000.0 * sample_rate / BLOCK)
@@ -137,3 +134,104 @@ def gate(
         level = 0.0 if is_open[index] else max(closed, level - up_step)
         gain_db[index] = max(falling[index], level)
     return as_buffer(audio * spread(gain_db, frames))
+
+
+def held_peaks(audio: AudioBuffer | FloatArray, sample_rate: int) -> FloatArray:
+    """Block peaks that look back over half a cycle of a low note, which crosses zero for
+    longer than one block."""
+    look_back = max(1, round(_DETECTOR_MS / 1000.0 * sample_rate / BLOCK))
+    peaks = np.concatenate([np.zeros(look_back - 1), block_peaks(audio)])
+    held: FloatArray = np.lib.stride_tricks.sliding_window_view(peaks, look_back).max(axis=1)
+    return held
+
+
+def reduction(peaks: FloatArray, threshold_db: float, ratio: float) -> FloatArray:
+    """The gain in dB, 0 or less, that a compressor wants for each block."""
+    level_db = 20.0 * np.log10(np.maximum(peaks, _FLOOR))
+    wanted: FloatArray = -np.maximum(0.0, level_db - threshold_db) * (1.0 - 1.0 / ratio)
+    return wanted
+
+
+@dataclass(frozen=True)
+class Band:
+    threshold_db: float
+    ratio: float
+    gain_db: float
+
+
+def multiband(
+    audio: AudioBuffer,
+    sample_rate: int,
+    *,
+    low: Band,
+    mid: Band,
+    high: Band,
+    low_crossover_hz: float,
+    high_crossover_hz: float,
+    attack_ms: float,
+    release_ms: float,
+) -> AudioBuffer:
+    """Compress lows, mids, and highs separately, with a level control for each.
+
+    The low and high bands come from zero-phase filters and the mids are what remains, so
+    the bands always add up to the original and nothing changes until a band is turned
+    down or its gain is moved.
+    """
+    frames = audio.shape[1]
+    top = sample_rate / 2.0 * 0.9
+    if frames <= 16:
+        return audio
+
+    def split(kind: str, hz: float) -> AudioBuffer:
+        sos = signal.butter(2, min(hz, top), btype=kind, fs=sample_rate, output="sos")
+        return np.stack(
+            [signal.sosfiltfilt(sos, side.astype(np.float64)).astype(np.float32) for side in audio]
+        )
+
+    lows, highs = split("lowpass", low_crossover_hz), split("highpass", high_crossover_hz)
+    out = audio.astype(np.float32, copy=True)
+    for settings, band in ((low, lows), (high, highs), (mid, audio - lows - highs)):
+        wanted = reduction(held_peaks(band, sample_rate), settings.threshold_db, settings.ratio)
+        if settings.gain_db == 0 and not wanted.any():
+            continue
+        gain = spread(follow(wanted, sample_rate, attack_ms, release_ms) + settings.gain_db, frames)
+        out += band * (gain - 1.0).astype(np.float32)
+    return out
+
+
+@dataclass(frozen=True)
+class SidechainKey:
+    """The level of the track that triggers a sidechain, on that track's own time."""
+
+    peaks: FloatArray
+    # Where the track starts on the timeline, in frames.
+    offset: int
+
+
+def sidechain(
+    audio: AudioBuffer,
+    sample_rate: int,
+    key: SidechainKey,
+    *,
+    offset: int,
+    threshold_db: float,
+    ratio: float,
+    max_reduction_db: float,
+    attack_ms: float,
+    release_ms: float,
+) -> AudioBuffer:
+    """Turn ``audio`` down while another track, the key, is louder than the threshold.
+
+    ``offset`` is where ``audio`` starts on the timeline in frames, so the two stay in
+    time wherever the files begin.
+    """
+    wanted = np.maximum(reduction(key.peaks, threshold_db, ratio), -max_reduction_db)
+    if not wanted.any():
+        return audio
+    # Room for the gain to recover after the key track has ended.
+    rest = math.ceil(8.0 * release_ms / 1000.0 * sample_rate / BLOCK)
+    gain_db = follow(np.concatenate([wanted, np.zeros(rest)]), sample_rate, attack_ms, release_ms)
+    centers = np.arange(len(gain_db)) * BLOCK + (BLOCK - 1) / 2.0
+    positions = np.arange(audio.shape[1]) + (offset - key.offset)
+    per_frame = np.interp(positions, centers, gain_db, left=0.0, right=0.0)
+    return as_buffer(audio * np.power(10.0, per_frame / 20.0))
