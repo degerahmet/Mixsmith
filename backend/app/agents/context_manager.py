@@ -86,6 +86,8 @@ class ContextInput:
     actions: dict[int, str]
     # Decisions about earlier previews: "rejected: Vocals: fader to -3 dB".
     decisions: list[str] = field(default_factory=list)
+    # Tools that the message named, which stay when the context is small.
+    named: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -266,7 +268,7 @@ def build(
     instructions = system_prompt(facts.project_id, tools=True, may_change=data.intent.may_change)
     message = _message_tokens(data.message)
     for level in range(min(min_level, MAX_LEVEL), MAX_LEVEL + 1):
-        tools = core_only(data.tools) if level >= 3 else list(data.tools)
+        tools = core_only(data.tools, data.named) if level >= 3 else list(data.tools)
         base = (
             estimate_tokens(instructions)
             + estimate_tokens(_context_text(data, level, None))

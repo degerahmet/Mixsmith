@@ -68,7 +68,7 @@ from app.agents.roles import EvaluationRole
 from app.agents.run_events import RunEventHub, RunEventLog
 from app.agents.schemas import EvaluationReport, ExpectedOutcome, ValidationRequirements
 from app.agents.skills import SkillRegistry, get_skills
-from app.agents.tool_selection import select_tools
+from app.agents.tool_selection import named_tools, select_tools
 from app.agents.toolbox import Toolbox
 from app.db.types import utcnow
 from app.models import AgentConversation, AgentMessage, AgentRun, AudioSession, Project
@@ -415,6 +415,7 @@ class _Run:
             self.conversation_id = run.conversation_id
             self.session_id = cast(int, run.session_id)
             self.selected = list(run.selected_track_ids)
+            self.named: list[str] = []
             self.model = run.model
             self.provider_id = cast(ProviderId, run.provider)
             self.provider_session_id = conversation.provider_session_id
@@ -602,6 +603,20 @@ class _Run:
         known = set(self.rt.skills.names())
         return cast(list[Intent], list(last.intents)), [s for s in last.skills if s in known]
 
+    def previous_exchange(self) -> str:
+        """The last request and its answer, which a follow-up such as "do it" refers to."""
+        with self.rt.session_factory() as db:
+            rows = db.scalars(
+                select(AgentMessage.content)
+                .where(
+                    AgentMessage.conversation_id == self.conversation_id,
+                    AgentMessage.run_id.is_distinct_from(self.run_id),
+                )
+                .order_by(AgentMessage.position.desc())
+                .limit(2)
+            ).all()
+        return "\n".join(reversed(rows))
+
     def propose_preference(self) -> None:
         text = preference_in(self.content)
         if text is None:
@@ -653,7 +668,11 @@ class _Run:
     # Working with the provider
 
     def work(self, facts: SessionFacts, intent: IntentResult) -> None:
-        tools = select_tools(self.content, intent, facts, self.rt.registry, self.rt.skills)
+        previous = self.previous_exchange() if intent.follow_up else ""
+        self.named = named_tools(self.content, intent, previous)
+        tools = select_tools(
+            self.content, intent, facts, self.rt.registry, self.rt.skills, previous=previous
+        )
         toolbox = Toolbox(
             self.rt.registry,
             self.rt.session_factory,
@@ -752,6 +771,7 @@ class _Run:
                     history=history,
                     actions=actions,
                     decisions=decisions,
+                    named=self.named,
                 ),
                 Budget.local(window),
                 self.rt.registry,

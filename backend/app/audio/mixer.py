@@ -82,17 +82,27 @@ def _load(track: MixTrack, sample_rate: int, loader: Loader) -> AudioBuffer:
     return dsp.to_channels(audio, 2) if audio.shape[0] > 2 else audio
 
 
+def _with_tail(audio: AudioBuffer, tail_seconds: float, sample_rate: int) -> AudioBuffer:
+    """Silence after the audio, for effects to ring out into."""
+    if tail_seconds <= 0:
+        return audio
+    tail = np.zeros((audio.shape[0], round(tail_seconds * sample_rate)), dtype=np.float32)
+    return np.concatenate([audio, tail], axis=1)
+
+
 def sidechain_keys(
     wanted: Sequence[MixTrack],
     tracks: Sequence[MixTrack],
     sample_rate: int,
     *,
+    tail_seconds: float = 0.0,
     loader: Loader = io.load,
 ) -> dict[str, dynamics.SidechainKey]:
     """The levels that the sidechain effects of ``wanted`` listen to, taken from ``tracks``.
 
     A key goes through its own chain without sidechains, so two tracks can duck each other
-    without a loop.
+    without a loop. ``tail_seconds`` is the render's, so an echo that rings out after the
+    source file still ducks the others.
     """
     names = {
         effect.source
@@ -104,7 +114,8 @@ def sidechain_keys(
     for track in tracks:
         if track.key in names:
             chain = [e for e in track.effects if not isinstance(e, SidechainEffect)]
-            audio = apply_chain(chain, _load(track, sample_rate, loader), sample_rate)
+            audio = _with_tail(_load(track, sample_rate, loader), tail_seconds, sample_rate)
+            audio = apply_chain(chain, audio, sample_rate)
             keys[track.key] = dynamics.SidechainKey(
                 peaks=dynamics.held_peaks(audio, sample_rate),
                 offset=round(track.start_offset_seconds * sample_rate),
@@ -121,10 +132,7 @@ def prepare_track(
     loader: Loader = io.load,
 ) -> AudioBuffer:
     """Decode, resample, run the chain, and apply gain, automation, and pan. Returns stereo."""
-    audio = _load(track, sample_rate, loader)
-    if tail_seconds > 0:
-        tail = np.zeros((audio.shape[0], round(tail_seconds * sample_rate)), dtype=np.float32)
-        audio = np.concatenate([audio, tail], axis=1)
+    audio = _with_tail(_load(track, sample_rate, loader), tail_seconds, sample_rate)
     offset = round(track.start_offset_seconds * sample_rate)
     sidechain = SidechainInput(keys or {}, offset)
     audio = apply_chain(track.effects, audio, sample_rate, sidechain=sidechain)
@@ -158,7 +166,7 @@ def render(
     rate = options.sample_rate
     playing = audible(tracks)
 
-    keys = sidechain_keys(playing, tracks, rate, loader=loader)
+    keys = sidechain_keys(playing, tracks, rate, tail_seconds=options.tail_seconds, loader=loader)
 
     prepared: list[tuple[int, AudioBuffer]] = []
     end = 0
