@@ -35,10 +35,11 @@ from app.audio.effects import (
     parse_chain,
 )
 from app.audio.io import AudioFormat, WriteFormat
+from app.audio.routing import Bus, dump, parse_sends
 from app.models import AudioSession, Project, Render, Track
 from app.schemas.audio import MasterBus, RenderCreate, RenderKind, RenderStatus
 from app.schemas.project import ProjectSettings
-from app.services import chains, mastering, references, renders, tracks, workspace
+from app.services import buses, chains, mastering, references, renders, tracks, workspace
 from app.tools import mastering as mastering_tools
 from app.tools import models as m
 from app.tools.loading import (
@@ -63,7 +64,11 @@ def load_target(db: Session, project: Project, target: m.EffectTarget) -> chains
     if target.track_id is not None:
         return load_track(db, project, target.track_id)
     assert target.session_id is not None
-    return load_session(db, project, target.session_id)
+    session = load_session(db, project, target.session_id)
+    if target.bus_id is not None:
+        buses.find(session, target.bus_id)
+        return chains.BusTarget(session, target.bus_id)
+    return session
 
 
 # Shaping output
@@ -88,6 +93,8 @@ def track_info(track: Track) -> m.TrackInfo:
         mute=track.mute,
         solo=track.solo,
         effects=parse_chain(track.effects),
+        output_bus=track.output_bus,
+        sends=parse_sends(track.sends),
         analyzed=track.analysis is not None,
     )
 
@@ -187,6 +194,7 @@ def get_session(ctx: ToolContext, args: m.SessionInput) -> m.SessionDetail:
             master=MasterBus(
                 gain_db=session.master_gain_db, effects=parse_chain(session.master_effects)
             ),
+            buses=buses.list_buses(session),
             tracks=[track_info(track) for track in session.tracks],
             references=references.list_references(project),
             recent_renders=[render_info(project, r) for r in recent],
@@ -307,6 +315,76 @@ def set_track_solo(ctx: ToolContext, args: m.SetSoloInput) -> m.TrackChange:
     return _change_track(ctx, args, {"solo": args.solo})
 
 
+def set_track_output(ctx: ToolContext, args: m.SetTrackOutputInput) -> m.TrackChange:
+    with ctx.db() as db, service_errors():
+        track = load_track(db, load_project(ctx, db, args.project_id), args.track_id)
+        sends = parse_sends(track.sends)
+    # A track feeds a bus once: going through it replaces a send to it.
+    kept = dump(send for send in sends if send.bus != args.bus_id)
+    return _change_track(ctx, args, {"output_bus": args.bus_id, "sends": kept})
+
+
+def set_track_send(ctx: ToolContext, args: m.SetTrackSendInput) -> m.TrackChange:
+    with ctx.db() as db, service_errors():
+        track = load_track(db, load_project(ctx, db, args.project_id), args.track_id)
+        others = [send for send in dump(parse_sends(track.sends)) if send["bus"] != args.bus_id]
+    if not args.remove:
+        others.append({"bus": args.bus_id, "level_db": args.level_db})
+    return _change_track(ctx, args, {"sends": others})
+
+
+# Buses
+
+
+def _bus_change(
+    project: Project, session: AudioSession, action: str, bus: Bus, revision: int
+) -> m.BusChange:
+    return m.BusChange(
+        project_id=project.id,
+        session_id=session.id,
+        revision=revision,
+        action=cast(Any, action),
+        bus=bus,
+        track_ids=[track.id for track in session.tracks if track.output_bus == bus.id],
+    )
+
+
+def create_bus(ctx: ToolContext, args: m.CreateBusInput) -> m.BusChange:
+    with ctx.db() as db, service_errors():
+        project = load_project(ctx, db, args.project_id)
+        session = load_session(db, project, args.session_id)
+        bus, revision = buses.create(
+            db,
+            project,
+            session,
+            name=args.name,
+            track_ids=args.track_ids,
+            expected_revision=args.expected_revision,
+        )
+        return _bus_change(project, session, "created", bus, revision)
+
+
+def update_bus(ctx: ToolContext, args: m.UpdateBusInput) -> m.BusChange:
+    changes = args.model_dump(include={"name", "gain_db", "mute"}, exclude_none=True)
+    with ctx.db() as db, service_errors():
+        project = load_project(ctx, db, args.project_id)
+        session = load_session(db, project, args.session_id)
+        bus, revision = buses.update(
+            db, project, session, args.bus_id, changes, expected_revision=args.expected_revision
+        )
+        return _bus_change(project, session, "updated", bus, revision)
+
+
+def remove_bus(ctx: ToolContext, args: m.RemoveBusInput) -> m.BusChange:
+    with ctx.db() as db, service_errors():
+        project = load_project(ctx, db, args.project_id)
+        session = load_session(db, project, args.session_id)
+        bus, revision = buses.delete(
+            db, project, session, args.bus_id, expected_revision=args.expected_revision
+        )
+        return _bus_change(project, session, "removed", bus, revision)
+
+
 # Effect chains
 
 
@@ -323,8 +401,15 @@ def _effect_change(
         project_id=project.id,
         session_id=session.id,
         revision=revision,
-        target="track" if isinstance(target, Track) else "master",
+        target=(
+            "track"
+            if isinstance(target, Track)
+            else "bus"
+            if isinstance(target, chains.BusTarget)
+            else "master"
+        ),
         track_id=target.id if isinstance(target, Track) else None,
+        bus_id=target.bus_id if isinstance(target, chains.BusTarget) else None,
         index=index,
         action=cast(Any, action),
         effect=effect,
@@ -530,7 +615,8 @@ _CHANGE_NOTE = (
     "new revision. Original audio files are never modified."
 )
 _EFFECT_TARGET_NOTE = (
-    " Set track_id for a track's chain, or session_id for that session's master bus."
+    " Set track_id for a track's chain, or session_id for that session's master bus "
+    "(add bus_id for one of its buses)."
 )
 
 
@@ -681,6 +767,61 @@ def build_registry() -> ToolRegistry:
                 output_model=m.TrackChange,
                 handler=handler,
                 idempotent=True,
+            )
+        )
+    for name, title, bus_input, bus_output, bus_handler, what in (
+        (
+            "create_bus",
+            "Create bus",
+            m.CreateBusInput,
+            m.BusChange,
+            create_bus,
+            "Create a bus: a group that tracks go through (track_ids), or an effect bus that "
+            "tracks send to, such as a shared reverb. Add effects to it with session_id and "
+            "bus_id.",
+        ),
+        (
+            "update_bus",
+            "Update bus",
+            m.UpdateBusInput,
+            m.BusChange,
+            update_bus,
+            "Change a bus's fader, mute, or name.",
+        ),
+        (
+            "remove_bus",
+            "Remove bus",
+            m.RemoveBusInput,
+            m.BusChange,
+            remove_bus,
+            "Remove a bus. Its tracks go to the master and sends to it are removed.",
+        ),
+        (
+            "set_track_output",
+            "Set track output",
+            m.SetTrackOutputInput,
+            m.TrackChange,
+            set_track_output,
+            "Route a track through a bus, or straight to the master.",
+        ),
+        (
+            "set_track_send",
+            "Set track send",
+            m.SetTrackSendInput,
+            m.TrackChange,
+            set_track_send,
+            "Send a copy of a track, after its fader and pan, to a bus.",
+        ),
+    ):
+        add(
+            ToolSpec(
+                name=name,
+                title=title,
+                description=what + _CHANGE_NOTE,
+                input_model=cast(Any, bus_input),
+                output_model=cast(Any, bus_output),
+                handler=cast(Any, bus_handler),
+                idempotent=name not in ("create_bus", "remove_bus"),
             )
         )
     effect_inputs: tuple[tuple[str, str, type[m.ApplyEffectBase], type[Any], str], ...] = (

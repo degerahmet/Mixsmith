@@ -1,6 +1,8 @@
 import { request } from "./client";
 import type {
   AnalysisReport,
+  Bus,
+  BusUpdate,
   MaskingReport,
   MasterBus,
   MasterBusInput,
@@ -107,6 +109,39 @@ export function updateMaster(
   return request<MasterBus>(`${sessionPath(projectId, sessionId)}/master`, {
     method: "PUT",
     json: input,
+  });
+}
+
+export function listBuses(
+  projectId: string,
+  sessionId: number,
+  signal?: AbortSignal,
+): Promise<Bus[]> {
+  return request<Bus[]>(`${sessionPath(projectId, sessionId)}/buses`, { signal });
+}
+
+export function createBus(projectId: string, sessionId: number, name: string): Promise<Bus> {
+  return request<Bus>(`${sessionPath(projectId, sessionId)}/buses`, {
+    method: "POST",
+    json: { name },
+  });
+}
+
+export function updateBus(
+  projectId: string,
+  sessionId: number,
+  busId: string,
+  input: BusUpdate,
+): Promise<Bus> {
+  return request<Bus>(`${sessionPath(projectId, sessionId)}/buses/${busId}`, {
+    method: "PATCH",
+    json: input,
+  });
+}
+
+export function deleteBus(projectId: string, sessionId: number, busId: string): Promise<void> {
+  return request<void>(`${sessionPath(projectId, sessionId)}/buses/${busId}`, {
+    method: "DELETE",
   });
 }
 

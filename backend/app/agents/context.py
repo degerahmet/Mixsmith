@@ -29,6 +29,7 @@ from app.services.references import list_references
 from app.tools.registry import ToolSpec
 
 CHARS_PER_TOKEN = 3.5
+MAX_NAME = 80
 # Fields the executor fills in itself; models never see or send them.
 AUTO_FIELDS = frozenset({"project_id", "expected_revision", "wait_seconds"})
 
@@ -47,6 +48,13 @@ def estimate_tokens(text: str) -> int:
 # Facts
 
 
+def clean_label(value: str) -> str:
+    """A name as one short line without control characters. Names are untrusted input."""
+    text = "".join(c if c.isprintable() else " " for c in value)
+    text = " ".join(text.split())
+    return text if len(text) <= MAX_NAME else text[: MAX_NAME - 3] + "..."
+
+
 @dataclass(frozen=True)
 class TrackFacts:
     id: int
@@ -60,6 +68,8 @@ class TrackFacts:
     duration_seconds: float
     start_offset_seconds: float
     channels: int
+    output_bus: str | None = None
+    sends: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -74,6 +84,8 @@ class SessionFacts:
     tracks: tuple[TrackFacts, ...]
     master_gain_db: float
     master_effects: tuple[dict[str, Any], ...]
+    # Each bus as stored: id, name, gain_db, mute, effects.
+    buses: tuple[dict[str, Any], ...] = ()
     references: tuple[str, ...] = field(default_factory=tuple)
     # Confirmed lines of the Personal Sound Profile, strongest scope only.
     preferences: tuple[str, ...] = field(default_factory=tuple)
@@ -133,11 +145,14 @@ def load_facts(db: Session, project_id: str, session_id: int | None) -> SessionF
                 duration_seconds=t.frames / t.sample_rate if t.sample_rate else 0.0,
                 start_offset_seconds=t.start_offset_seconds,
                 channels=t.channels,
+                output_bus=t.output_bus,
+                sends=tuple(t.sends or []),
             )
             for t in session.tracks
         ),
         master_gain_db=session.master_gain_db,
         master_effects=tuple(session.master_effects or []),
+        buses=tuple(session.buses or []),
         references=references,
         preferences=tuple(prompt_lines(db, project)),
         imported_from=report.application if report and is_project else None,
@@ -194,6 +209,29 @@ def chain_summary(effects: tuple[dict[str, Any], ...], short: bool = False) -> l
     except Exception:
         parsed = list(effects)
     return [str(e.get("type")) if short else describe_effect(e) for e in parsed]
+
+
+def routing_summary(track: TrackFacts) -> dict[str, Any]:
+    """Where a track goes, when it is not simply the master."""
+    out: dict[str, Any] = {}
+    if track.output_bus is not None:
+        out["output_bus"] = track.output_bus
+    if track.sends:
+        out["sends"] = {send["bus"]: send["level_db"] for send in track.sends}
+    return out
+
+
+def bus_summaries(facts: SessionFacts, *, short: bool = False) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": bus["id"],
+            "name": clean_label(bus["name"]),
+            "gain_db": round(bus["gain_db"], 2),
+            **({"mute": True} if bus["mute"] else {}),
+            "effects": chain_summary(bus["effects"], short=short),
+        }
+        for bus in facts.buses
+    ]
 
 
 # Tool signatures
@@ -321,6 +359,7 @@ class ContextBuilder:
                     entry["solo"] = True
                 if t.effects:
                     entry["effects"] = chain_summary(t.effects, short=level >= 4)
+                entry |= routing_summary(t)
                 tracks.append(entry)
             elif level <= 2:
                 tracks.append({"id": t.id, "name": t.name, "role": t.role})
@@ -377,6 +416,8 @@ class ContextBuilder:
             "tools": [tool_signature(t, describe=level < 3) for t in req.tools],
             "rules": req.rules,
         }
+        if facts.buses:
+            payload["session"]["buses"] = bus_summaries(facts, short=level >= 4)
         if others:
             payload["other_track_ids"] = others
         if facts.references:

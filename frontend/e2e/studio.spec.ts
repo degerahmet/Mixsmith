@@ -193,3 +193,56 @@ test("every effect in the menu is saved with the engine's own defaults", async (
     [...list].sort((a, b) => a.type.localeCompare(b.type));
   expect(byType(effects)).toEqual(byType(defaults));
 });
+
+test("a bus groups tracks, takes a send, and lets go of both when removed", async ({
+  page,
+  request,
+}) => {
+  const project = await createProject(
+    request,
+    "Bus test",
+    [
+      { name: "kick", hz: 60 },
+      { name: "snare", hz: 440 },
+    ],
+    2,
+  );
+  const session = `/api/projects/${project.id}/sessions/${project.sessionId}`;
+  const read = async <T>(path: string) => (await (await request.get(path)).json()) as T;
+  type Routed = { output_bus: string | null; sends: { bus: string; level_db: number }[] };
+
+  await page.goto(`/studio/${project.id}`);
+  await page.getByRole("button", { name: "Add bus" }).first().click();
+  await expect(page.getByRole("group", { name: "Bus 1 bus strip" })).toBeVisible();
+  await page.getByRole("tab", { name: "Effects" }).click();
+  await page.getByLabel("Output", { exact: true }).selectOption({ label: "Bus 1" });
+  const [bus] = await read<{ id: string }[]>(`${session}/buses`);
+  await expect
+    .poll(async () => (await read<Routed[]>(`${session}/tracks`))[0]!.output_bus)
+    .toBe(bus!.id);
+
+  // The other track sends a little of itself to the bus.
+  await page
+    .getByRole("button", { name: /^snare \(/ })
+    .first()
+    .click();
+  const send = page.getByRole("slider", { name: "Send to Bus 1" });
+  await send.focus();
+  await send.press("End");
+  await expect
+    .poll(async () => (await read<Routed[]>(`${session}/tracks`))[1]!.sends)
+    .toEqual([{ bus: bus!.id, level_db: 12 }]);
+  await expect(page.getByRole("group", { name: "Bus 1 bus strip" })).toContainText("2 tracks");
+
+  await page.getByRole("button", { name: /^Bus 1 bus: No effects/ }).click();
+  await page.getByLabel("Bus name").fill("Drums");
+  await page.getByLabel("Bus name").press("Enter");
+  await expect(page.getByRole("group", { name: "Drums bus strip" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove bus" }).click();
+  await expect(page.getByRole("group", { name: "Drums bus strip" })).toBeHidden();
+  const tracks = await read<Routed[]>(`${session}/tracks`);
+  expect(tracks.map(({ output_bus, sends }) => ({ output_bus, sends }))).toEqual([
+    { output_bus: null, sends: [] },
+    { output_bus: null, sends: [] },
+  ]);
+});

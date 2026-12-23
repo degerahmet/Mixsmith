@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.audio.analysis import AnalysisReport
 from app.audio.effects import EffectChain
 from app.audio.io import AudioFormat, WriteFormat
+from app.audio.routing import MAX_BUSES, Send
 from app.schemas.project import NAME_MAX, BitDepth, SampleRate
 
 ROLE_MAX = 50
@@ -43,6 +44,8 @@ class TrackRead(BaseModel):
     mute: bool
     solo: bool
     effects: EffectChain
+    output_bus: str | None
+    sends: list[Send]
     analyzed: bool
     created_at: datetime
     updated_at: datetime
@@ -70,9 +73,20 @@ class TrackUpdate(BaseModel):
     mute: bool | None = None
     solo: bool | None = None
     effects: EffectChain | None = None
+    # A bus of the session, or null for the master.
+    output_bus: str | None = None
+    sends: list[Send] | None = Field(default=None, max_length=MAX_BUSES)
 
     @field_validator(
-        "name", "position", "start_offset_seconds", "gain_db", "pan", "mute", "solo", "effects"
+        "name",
+        "position",
+        "start_offset_seconds",
+        "gain_db",
+        "pan",
+        "mute",
+        "solo",
+        "effects",
+        "sends",
     )
     @classmethod
     def not_null(cls, value: object) -> object:
@@ -105,6 +119,41 @@ class MasterBus(BaseModel):
     def no_sidechain(cls, value: EffectChain) -> EffectChain:
         if any(effect.type == "sidechain" for effect in value):
             raise ValueError("A sidechain works on tracks, not on the master bus")
+        return value
+
+
+class BusCreate(BaseModel):
+    """A new bus, and the tracks that should go through it from now on."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=100)
+    gain_db: float = Field(default=0.0, ge=-96.0, le=24.0)
+    track_ids: list[int] = Field(default_factory=list)
+
+
+class BusUpdate(BaseModel):
+    """Change any setting of a bus. ``effects`` replaces the whole chain, in order."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    gain_db: float | None = Field(default=None, ge=-96.0, le=24.0)
+    mute: bool | None = None
+    effects: EffectChain | None = None
+
+    @field_validator("effects")
+    @classmethod
+    def no_sidechain(cls, value: EffectChain | None) -> EffectChain | None:
+        if any(effect.type == "sidechain" for effect in value or []):
+            raise ValueError("A sidechain works on tracks, not on a bus")
+        return value
+
+    @field_validator("name", "gain_db", "mute", "effects")
+    @classmethod
+    def not_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Cannot be null")
         return value
 
 

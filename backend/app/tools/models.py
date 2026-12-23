@@ -30,6 +30,7 @@ from app.audio.effects import (
     StereoWidthEffect,
 )
 from app.audio.io import AudioFormat, WriteFormat
+from app.audio.routing import BUS_ID_PATTERN, Bus, Send
 from app.schemas.audio import MAX_RENDER_SECONDS, MasterBus, RenderKind, RenderStatus
 from app.schemas.project import BitDepth, ProjectSettings, SampleRate
 from app.services.mastering import MasteringMetrics
@@ -46,6 +47,9 @@ ProjectId = Annotated[
 ]
 SessionId = Annotated[int, Field(ge=1, description="Session id, from list_projects or get_session")]
 TrackId = Annotated[int, Field(ge=1, description="Track id, from get_session or list_tracks")]
+BusId = Annotated[
+    str, Field(pattern=BUS_ID_PATTERN, description="Bus id, from get_session or create_bus")
+]
 RenderId = Annotated[
     str,
     Field(min_length=36, max_length=36, pattern=r"^[0-9a-f-]+$", description="Render id"),
@@ -160,6 +164,52 @@ class SetSoloInput(TrackChangeBase):
     solo: bool
 
 
+class SetTrackOutputInput(TrackChangeBase):
+    bus_id: str | None = Field(
+        default=None,
+        pattern=BUS_ID_PATTERN,
+        description="The bus the track goes through. Omit to send it straight to the master",
+    )
+
+
+class SetTrackSendInput(TrackChangeBase):
+    bus_id: BusId
+    level_db: float = Field(
+        default=-12.0, ge=-60.0, le=12.0, description="Send level in dB, after the track's fader"
+    )
+    remove: bool = Field(default=False, description="Remove the send instead of setting it")
+
+
+class CreateBusInput(SessionInput):
+    expected_revision: Revision
+    name: str = Field(min_length=1, max_length=100, description="Such as Drums or Vocal reverb")
+    track_ids: list[TrackId] = Field(
+        default_factory=list,
+        max_length=200,
+        description="Tracks that go through the bus from now on (a group). Leave empty for an "
+        "effect bus that tracks send to",
+    )
+
+
+class UpdateBusInput(SessionInput):
+    expected_revision: Revision
+    bus_id: BusId
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    gain_db: float | None = Field(default=None, ge=-96.0, le=24.0, description="Bus fader in dB")
+    mute: bool | None = None
+
+    @model_validator(mode="after")
+    def something(self) -> "UpdateBusInput":
+        if self.name is None and self.gain_db is None and self.mute is None:
+            raise ValueError("Give name, gain_db, or mute")
+        return self
+
+
+class RemoveBusInput(SessionInput):
+    expected_revision: Revision
+    bus_id: BusId
+
+
 class EffectTarget(ProjectInput):
     track_id: int | None = Field(
         default=None, ge=1, description="Edit this track's chain. Omit to edit a master bus."
@@ -169,12 +219,19 @@ class EffectTarget(ProjectInput):
         ge=1,
         description="Edit this session's master bus chain. Use instead of track_id.",
     )
+    bus_id: str | None = Field(
+        default=None,
+        pattern=BUS_ID_PATTERN,
+        description="With session_id: edit this bus's chain, not the master's",
+    )
     expected_revision: Revision
 
     @model_validator(mode="after")
     def one_target(self) -> "EffectTarget":
         if (self.track_id is None) == (self.session_id is None):
             raise ValueError("Give either track_id (a track's chain) or session_id (master bus)")
+        if self.bus_id is not None and self.track_id is not None:
+            raise ValueError("A bus chain needs session_id and bus_id, without track_id")
         return self
 
 
@@ -373,6 +430,9 @@ class TrackInfo(BaseModel):
     mute: bool
     solo: bool
     effects: EffectChain
+    # The bus the track goes through; null is the master.
+    output_bus: str | None
+    sends: list[Send]
     analyzed: bool
 
 
@@ -406,6 +466,7 @@ class SessionDetail(BaseModel):
     bit_depth: int
     tempo_bpm: float | None
     master: MasterBus
+    buses: list[Bus]
     tracks: list[TrackInfo]
     references: list[ReferenceFile]
     recent_renders: list[RenderInfo]
@@ -462,12 +523,23 @@ class TrackChange(BaseModel):
     track: TrackInfo
 
 
+class BusChange(BaseModel):
+    project_id: str
+    session_id: int
+    revision: int
+    action: Literal["created", "updated", "removed"]
+    bus: Bus
+    # Tracks that go through the bus now.
+    track_ids: list[int]
+
+
 class EffectChange(BaseModel):
     project_id: str
     session_id: int
     revision: int
-    target: Literal["track", "master"]
+    target: Literal["track", "bus", "master"]
     track_id: int | None
+    bus_id: str | None = None
     index: int
     action: Literal["added", "updated", "removed"]
     effect: Effect

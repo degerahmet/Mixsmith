@@ -40,6 +40,8 @@ function fakeTrack(id: number, name: string, role: string, position: number): Tr
     mute: false,
     solo: false,
     effects: [],
+    output_bus: null,
+    sends: [],
     analyzed: false,
     created_at: "",
     updated_at: "",

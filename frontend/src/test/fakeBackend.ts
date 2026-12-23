@@ -40,6 +40,8 @@ function track(id: number, name: string, role: string): Track {
     mute: false,
     solo: false,
     effects: [],
+    output_bus: null,
+    sends: [],
     analyzed: false,
     created_at: NOW,
     updated_at: NOW,
@@ -234,6 +236,8 @@ export class FakeBackend {
         return json(this.project());
       case `${session}/tracks`:
         return json([track(1, "Lead Vocal", "vocals"), track(2, "Bass", "bass")]);
+      case `${session}/buses`:
+        return json([]);
       case `${session}/master`:
         return json({ gain_db: 0, effects: [] });
       case `${session}/renders`:
