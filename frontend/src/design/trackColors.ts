@@ -95,6 +95,8 @@ const CATEGORY_WORDS: [Category, RegExp][] = [
 export function categoryFor(track: { name: string; role: string | null }): Category {
   const role = track.role?.toLowerCase().trim();
   if (role && (CATEGORIES as readonly string[]).includes(role)) return role as Category;
+  // What is left without the vocals keeps the vocal track's name, so do not guess from it.
+  if (role === "instrumental") return "other";
   const text = `${role ?? ""} ${track.name}`.toLowerCase().replace(/[_.-]+/g, " ");
   for (const [category, pattern] of CATEGORY_WORDS) {
     if (pattern.test(text)) return category;

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.audio import analysis, dsp, io, mixer, waveform
 from app.audio.effects import Effect, dump_chain, parse_chain
-from app.audio.routing import dump, parse_buses, parse_sends
+from app.audio.routing import Send, dump, parse_buses, parse_sends
 from app.audio.types import AudioError
 from app.core.config import settings
 from app.db.types import utcnow
@@ -54,6 +54,9 @@ class Upload:
     mute: bool = False
     solo: bool = False
     effects: list[Effect] = field(default_factory=list)
+    # Buses of the session, when the file takes the place of a track that is routed.
+    output_bus: str | None = None
+    sends: list[Send] = field(default_factory=list)
 
 
 def originals_dir(project: Project) -> Path:
@@ -92,26 +95,34 @@ def waveform_path(project: Project, track: Track) -> Path:
     return folder / f"{Path(track.stored_filename).name}.json"
 
 
-def playback_path(project: Project, track: Track) -> Path:
+def playback_paths(project: Project, track: Track) -> tuple[Path, Path]:
+    """Where the live playback copy may be: FLAC, or WAV for audio above full scale."""
     folder = workspace.workspace_path(project) / "previews" / PLAYBACK_DIR
-    return folder / f"{Path(track.stored_filename).stem}.flac"
+    stem = Path(track.stored_filename).stem
+    return folder / f"{stem}.flac", folder / f"{stem}.wav"
 
 
 def playback_file(project: Project, track: Track) -> Path:
     """A browser-friendly copy of the original for the studio's live playback.
 
     Browsers cannot all decode AIFF, and more than two channels play inconsistently, so
-    the studio plays a stereo (or mono) 24-bit FLAC at the original sample rate. It is
-    made on first request and cached in previews/playback/.
+    the studio plays a stereo (or mono) 24-bit FLAC at the original sample rate. Audio
+    that peaks above full scale, as a separated stem can, becomes a 32-bit float WAV,
+    because FLAC would clip it before the channel gain. The copy is made on first request
+    and cached in previews/playback/.
     """
-    target = playback_path(project, track)
-    if target.is_file():
-        return target
+    flac, wav = playback_paths(project, track)
+    for cached in (flac, wav):
+        if cached.is_file():
+            return cached
     audio, rate = io.load(track_path(project, track))
     if audio.shape[0] > 2:
         audio = dsp.to_channels(audio, 2)
-    io.write(target, audio, rate, file_format="flac", bit_depth=24)
-    return target
+    if max(audio.max(initial=0.0), -audio.min(initial=0.0)) > 1.0:
+        io.write(wav, audio, rate, bit_depth=32)
+        return wav
+    io.write(flac, audio, rate, file_format="flac", bit_depth=24)
+    return flac
 
 
 def safe_filename(name: str) -> str:
@@ -208,6 +219,8 @@ def import_tracks(
                 mute=upload.mute,
                 solo=upload.solo,
                 effects=dump_chain(upload.effects),
+                output_bus=upload.output_bus,
+                sends=dump(upload.sends),
             )
             peaks_file = waveform_path(project, track)
             peaks_file.parent.mkdir(parents=True, exist_ok=True)
@@ -282,7 +295,7 @@ def delete_track(db: Session, project: Project, track: Track) -> Path | None:
     """Remove a track and move its original file to the trash folder."""
     source = track_path(project, track)
     peaks_file = waveform_path(project, track)
-    playback = playback_path(project, track)
+    playback = playback_paths(project, track)
     sessions.bump_revision(db, track.session)
     db.delete(track)
     db.commit()
@@ -295,7 +308,8 @@ def delete_track(db: Session, project: Project, track: Track) -> Path | None:
     target.mkdir(parents=True, exist_ok=True)
     shutil.move(source, target / source.name)
     peaks_file.unlink(missing_ok=True)
-    playback.unlink(missing_ok=True)
+    for copy in playback:
+        copy.unlink(missing_ok=True)
     return target
 
 

@@ -36,6 +36,7 @@ backend/   FastAPI + SQLAlchemy 2 + Alembic + Pydantic v2, SQLite
     schemas/    Pydantic request/response models
     core/       Settings (config.py), dependencies, error handlers
     db/         Engine/session (SQLite pragmas), Base, custom column types
+  separator/    Optional vocal separation: worker, model manifest, and lock file of its own environment
   skills/       Audio engineering skills for the assistant (one SKILL.md per folder)
   alembic/      Migrations (batch mode, so they work on SQLite)
   tests/        Pytest, run against a throwaway SQLite data folder
@@ -57,6 +58,7 @@ DATA_DIR/
     exports/                   final mixes and masters
     session/import/            source project document and report.json of an import
     session/project.json       readable mirror of the project row (SQLite is the source of truth)
+  models/separation/           vocal separation model, if installed
   imports/<id>/                staged files of an import that is not confirmed yet (24 h)
   trash/<project-id>-<time>/   workspaces of deleted projects (moved, not deleted)
 ```
@@ -75,6 +77,7 @@ DATA_DIR/
 - `AudioSession.revision` is bumped by every change to the session, its tracks, or its master bus (`app.services.sessions.bump_revision`, a conditional `UPDATE`). Services that change a session take an optional `expected_revision`. MCP tools always pass one and get a conflict if the revision is stale. New write paths must bump the revision in the same transaction as the change.
 - `SessionRevision`: the complete mixer state after every change (`app.services.history`, stored by a `before_commit` hook when `bump_revision` ran). Wrap writes in `history.source(...)` to say who made them and why. A new session or track setting must be added to the stored state, or a restore loses it. `Feedback` and `Preference` (the sound profile, confirmed by the user) go through `app.services.feedback` and `app.services.preferences`. See [docs/version-history.md](docs/version-history.md).
 - `Render`: an offline mixdown (`preview` to `previews/`, `export` to `exports/`) with status (`queued`, `running`, `done`, `failed`), output options, a `mix` snapshot of every setting used, and an `analysis` of the written file.
+- `Separation`: a job that turns one track into a vocal and an instrumental track and mutes the source, in one revision. Use `app.services.separations`.
 - `AgentExecution`: one agent request run by the orchestrator: mode, approval mode, state (`pending` … `completed`, `failed`, `cancelled`), classification, routing decisions, plans, validation reports, step results, evaluation, result or error, counters, base and output revisions, and a `snapshot` of the mixer settings for revert. `AgentExecutionEvent` holds its numbered events.
 - `AgentConversation`, `AgentMessage`, `AgentRun` (one per message: state, changes, snapshot, preview, decision), `AgentRunEvent` (numbered events), and `AgentPreference` (proposed until the user confirms it) belong to the assistant. Use them through `app.services.conversations`.
 - `MasteringSession`: one frozen source (session mix, render, or track) with its measurements, profile, controls, targets, chain (`config`), undo history, and `revision`. `MasteringCandidate`: a rendered version or region preview with the exact config, analysis, and evaluation. `MasteringExport`: a delivery file and its verification. Change them only through `app.services.masters`, which queues the work; every settings change bumps the revision. See [docs/mastering-engine.md](docs/mastering-engine.md).
@@ -113,6 +116,8 @@ DATA_DIR/
 | `POST .../sessions/{sid}/previews/cleanup` | Delete unused previews (dry run by default) |
 | `GET /api/projects/{id}/feedback`, `PUT/DELETE .../{type}/{target}` | Like or dislike a reply, render, or version |
 | `GET/PUT/DELETE /api/preferences`, `/suggestions` | Personal Sound Profile |
+| `GET /api/audio/separation` | Whether vocal separation is installed, and how to install it |
+| `POST /api/projects/{id}/tracks/{tid}/separations`, `GET .../sessions/{sid}/separations`, `GET .../separations/{sep}`, `POST .../cancel` | Separate vocals into new tracks (202), follow, stop |
 | `GET /api/audio/capabilities` | Supported formats and effects, FFmpeg availability |
 | `GET /api/assistant`, `GET .../providers/{p}/models`, `GET/PATCH /api/assistant/config` | Assistant providers (availability, local or cloud), models, and machine-wide settings (`DATA_DIR/assistant.json`) |
 | `GET /api/assistant/skills` | The assistant's skills |
@@ -147,6 +152,7 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 - `routing`: `Bus` and `Send` models. A track goes to the master or through one bus (`output_bus`), and sends copies after its fader and pan to others (`sends`). Every bus feeds the master; buses never feed each other. Change them through `services/buses.py`, which keeps routing valid. History states leave out default routing, so older entries keep their hash (`history.DEFAULTS`).
 - `analysis`: loudness (pyloudnorm), levels, dynamics, spectrum, clipping, stereo, silence, masking.
 - `premaster`, `mastering`: pre-master measurements, profiles, chain building, bounded loudness control, reference comparison, and evaluation. Bump `ANALYSIS_VERSION` when a measurement changes. See [docs/mastering-dsp.md](docs/mastering-dsp.md).
+- `separation`: runs the optional model in a separate process and environment. It must stay offline, and the backend must work without it. See [docs/vocal-separation.md](docs/vocal-separation.md).
 - `structure`: estimates tempo, key, and sections from a mono signal. `None` where nothing clear is found, and letters instead of guesses such as "chorus". `services/structure.py` runs it on the originals and caches the result in `previews/structure/`.
 - `mixer`: `render(tracks, master, options, buses=...)`. Builds the mix from time zero and then cuts the requested window, so previews match exports.
 - Everything must stay deterministic: no unseeded randomness, and create plugins fresh for each call.

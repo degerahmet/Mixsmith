@@ -21,6 +21,8 @@ More specific pages: [assistant](agent-troubleshooting.md), [mastering](masterin
 | I do not hear an effect | Effects are applied in renders. The live mix has gain, pan, mute, and solo. |
 | Playback does not start | Browsers need a click first. Check the volume in the player, and the output device of the system. |
 | Clicks or dropouts while the assistant works | Use the `low_memory` hardware profile and a smaller model, and close other large apps. |
+| "Vocal separation is not installed" | It is optional: `python3 scripts/setup_vocals.py`. See [vocal separation](vocal-separation.md). |
+| Separating vocals runs out of memory | Close other large apps, and stop the local assistant's model with `ollama stop <model>`. |
 | Export is quieter than other songs | Mixsmith does not raise loudness on its own. Create a master, and choose a loudness target. |
 
 ## Import

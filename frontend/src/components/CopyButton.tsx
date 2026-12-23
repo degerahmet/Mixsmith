@@ -3,7 +3,15 @@ import { useEffect, useState } from "react";
 import { Icon } from "./ui/Icon";
 
 /** Copies text to the clipboard, for example a folder path to paste into Finder or a DAW. */
-export function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({
+  text,
+  label,
+  caption = "Copy path",
+}: {
+  text: string;
+  label: string;
+  caption?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -31,7 +39,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         size={15}
         className={copied ? "copy-done" : undefined}
       />
-      <span aria-live="polite">{copied ? "Copied" : "Copy path"}</span>
+      <span aria-live="polite">{copied ? "Copied" : caption}</span>
     </button>
   );
 }

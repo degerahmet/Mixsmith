@@ -49,9 +49,27 @@ Every other installed package declares a permissive license (MIT, BSD, ISC, Apac
 PSF, Unlicense, BlueOak). A built web app does not contain the notices of its packages yet: a
 release that ships `dist/` needs a generated notices file.
 
+## Vocal separation (optional, installed by the user)
+
+`scripts/setup_vocals.py` installs these on the user's machine. Mixsmith's repository contains
+neither. Checked at the source on 2026-12-23.
+
+| Component | License | Checked in |
+| --- | --- | --- |
+| python-audio-separator 0.49.1 | MIT | `LICENSE` in its repository, and the package |
+| Mel-Band RoFormer Vocal, by Kimberley Jensen (`MelBandRoformer.ckpt`, SHA-256 `87201f4d…7559e`) | MIT | The [model card](https://huggingface.co/KimberleyJSN/melbandroformer) by its author, revision `ac9b0614`. It says nothing about the training data. |
+| Its configuration (`vocals_mel_band_roformer.yaml`) | MIT | A file of the python-audio-separator project |
+| PyTorch | BSD-3-Clause and others, all permissive; CUDA libraries on Linux have NVIDIA's own terms | Package metadata |
+| `soxr`, `certifi` | LGPL-2.1-or-later, MPL-2.0 | As above |
+
+`diffq`, which audio-separator lists as a dependency, is CC-BY-NC. The model does not need it,
+and the lock file leaves it out. Demucs models would need it, and their weights have their own
+terms: review both before adding one. Every other model needs its own check, too.
+
 ## Not included
 
-- Model weights. Ollama models have their own terms, and Mixsmith never downloads one.
+- Model weights. Ollama models have their own terms, and Mixsmith never downloads one. The
+  vocal separation model is downloaded only by its setup script, after asking.
 - Codex CLI and Ollama. They are separate programs that the user installs.
 - DAW project readers from others. The readers for REAPER, DAWproject, and Ableton Live are
   Mixsmith's own code. The DAWproject schema is published by Bitwig under MIT.

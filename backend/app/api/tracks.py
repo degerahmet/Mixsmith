@@ -376,7 +376,7 @@ def track_file(project_id: str, track_id: int, db: SessionDep) -> FileResponse:
 @router.get(
     "/tracks/{track_id}/playback",
     response_class=FileResponse,
-    summary="Download a browser-friendly FLAC copy of a track for live playback",
+    summary="Download a browser-friendly copy of a track for live playback",
     responses=NOT_FOUND,
 )
 def track_playback(project_id: str, track_id: int, db: SessionDep) -> FileResponse:
@@ -386,7 +386,7 @@ def track_playback(project_id: str, track_id: int, db: SessionDep) -> FileRespon
         path = tracks.playback_file(project, track)
     except AudioError as exc:
         raise audio_error(exc) from exc
-    return FileResponse(path, media_type="audio/flac")
+    return FileResponse(path, media_type=f"audio/{path.suffix[1:]}")
 
 
 @router.get(

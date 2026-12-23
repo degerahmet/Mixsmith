@@ -24,6 +24,7 @@ import { ChannelList } from "../components/studio/ChannelList";
 import { EffectChain } from "../components/studio/EffectChain";
 import { type EffectsTarget, Mixer } from "../components/studio/Mixer";
 import { BusSettings, TrackRouting } from "../components/studio/Routing";
+import { SeparationDialog, SeparationNotices } from "../components/studio/Separation";
 import { SettingsDialog } from "../components/studio/SettingsDialog";
 import { SongPanel } from "../components/studio/SongPanel";
 import { StudioToolbar } from "../components/studio/StudioToolbar";
@@ -246,6 +247,7 @@ function SessionStudio({
 
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [separateId, setSeparateId] = useState<number | null>(null);
   const [importNotes, setImportNotes] = useState<string[]>([]);
   const [rejected, setRejected] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -294,13 +296,21 @@ function SessionStudio({
   );
   const activeMixRender = renders.find((render) => isActive(render) && isFullMix(render));
 
-  // Tell the user when an export they started finishes (a real status change only).
-  const lastExport = useRef<{ id: string; status: string } | null>(null);
+  // Tell the user once when an export finishes: one this page started, or one it saw running.
+  // A short export can be done before the first refresh, so waiting for a change is not enough.
+  const startedExportId = exportMix.data?.id;
+  const runningExportId = useRef<string | null>(null);
+  const announcedExportId = useRef<string | null>(null);
   useEffect(() => {
-    const previous = lastExport.current;
-    lastExport.current = exportRender ? { id: exportRender.id, status: exportRender.status } : null;
-    if (!exportRender || !previous || previous.id !== exportRender.id) return;
-    if (previous.status === exportRender.status) return;
+    if (!exportRender) return;
+    if (isActive(exportRender)) {
+      runningExportId.current = exportRender.id;
+      return;
+    }
+    const { id } = exportRender;
+    if (id !== startedExportId && id !== runningExportId.current) return;
+    if (id === announcedExportId.current) return;
+    announcedExportId.current = id;
     if (exportRender.status === "done") {
       toast({
         title: "Export ready",
@@ -314,7 +324,7 @@ function SessionStudio({
         tone: "error",
       });
     }
-  }, [exportRender, toast]);
+  }, [exportRender, startedExportId, toast]);
 
   const suggestionList = buildSuggestions({
     tracks,
@@ -495,6 +505,7 @@ function SessionStudio({
       onSelect={setSelectedId}
       onCommitTrack={updateTrack.commit}
       onRemoveTrack={(id) => deleteTrack.mutate(id)}
+      onSeparateTrack={setSeparateId}
     />
   );
 
@@ -1007,6 +1018,7 @@ function SessionStudio({
             </button>
           </div>
         )}
+        <SeparationNotices projectId={project.id} sessionId={sessionId} onDone={setSelectedId} />
         {trackError && (
           <p className="notice notice-error" role="alert">
             <Icon name="error" size={16} />
@@ -1053,6 +1065,12 @@ function SessionStudio({
         )}
       </AnimatePresence>
 
+      <SeparationDialog
+        projectId={project.id}
+        sessionId={sessionId}
+        track={tracks.find((track) => track.id === separateId)}
+        onClose={() => setSeparateId(null)}
+      />
       <SettingsDialog
         project={project}
         open={settingsOpen}

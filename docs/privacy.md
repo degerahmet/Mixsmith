@@ -31,6 +31,8 @@ audio. To erase everything, stop Mixsmith and delete `DATA_DIR`.
 ## Network access
 
 The app itself makes no requests to the internet. Setup downloads packages from PyPI and npm.
+The optional vocal separation is set up by its own script, which also downloads a model from
+Hugging Face and GitHub after asking; separating itself is offline.
 Ollama and Codex CLI are separate programs with their own update checks and policies.
 
 ## Reporting a problem
