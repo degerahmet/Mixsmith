@@ -37,7 +37,7 @@ Codex CLI is not available inside the container. Ollama on your machine is.
 
 **Import.** Stereo mixes, stems (also as a ZIP), and projects from REAPER, DAWproject, and Ableton Live. A report shows what is kept, changed, and lost before anything is created. Plugins, sends, and automation are not carried over. See [importing](docs/importing.md).
 
-**Mix.** A multitrack studio with resizable panels, live gain, pan, mute, solo, and real meters. Effect chains per track and on the master: filters, parametric EQ, compressor, true-peak limiter, reverb, saturation, and stereo width. Effects are heard in renders.
+**Mix.** A multitrack studio with resizable panels, live gain, pan, mute, solo, and real meters. Effect chains per track and on the master: filters, parametric EQ, compressor, de-esser, gate, true-peak limiter, saturation, reverb, delay, chorus, and stereo width. Effects are heard in renders.
 
 **Separate.** Split a finished song into vocals and instrumental with a local model. Optional, and installed on its own. See [vocal separation](docs/vocal-separation.md).
 
@@ -47,11 +47,55 @@ Codex CLI is not available inside the container. Ollama on your machine is.
 
 **Compare and go back.** Every change is a version you can name, preview, compare without a gap at matched loudness, and restore. Feedback can become a sound profile, only with your yes. See [versions](docs/version-history.md).
 
-**Ask.** An assistant that sees measurements and settings, never audio. Changes come with a before and after, and you keep or undo them. Everything works without it. See [assistants](docs/assistants.md) and [local models](docs/local-models.md).
+**Ask.** An assistant that sees measurements and settings, never audio. Changes come with a before and after, and you keep or undo them. Everything works without it. See [assistants](docs/assistants.md) and [local models](docs/local-models.md), and below for its [skills](#assistant-skills) and [guardrails](#guardrails).
 
 **Connect.** A local MCP server gives the same tools to agents such as Codex CLI. See [MCP](docs/mcp/README.md).
 
 Original files are never modified. There are no accounts, no telemetry, and no cloud services.
+
+## Assistant skills
+
+A skill is a [text file](backend/skills) with a workflow, safe ranges, and common mistakes for one job. All of these are active. Mixsmith picks the ones that fit each message (two to five for most requests), so a small local model is not flooded. Messages in English work best; common Turkish studio words are understood too.
+
+| Skill | What it is for | Try saying |
+| --- | --- | --- |
+| `audio-analysis` | Measure and explain loudness, peaks, tone, dynamics, stereo | "How loud is my mix?" |
+| `gain-staging` | First balance and headroom, with faders and pan only | "Give me a rough balance" |
+| `mixing-engineer` | General mixing across several tracks | "Balance vocals, drums, bass, and guitar" |
+| `drum-processing` | Punch, attack, cymbals, transients | "Make the drums punchier" |
+| `low-end` | Bass, sub, and kick against bass | "Tighten the kick and bass" |
+| `guitar-processing` | Mud, fizz, doubles, room for the vocal | "Make the guitar warmer" |
+| `keys-synths` | Piano, organ, pads, synths | "Make the pads sit behind the vocal" |
+| `stereo-depth` | Left to right, front to back, mono compatibility | "Give the mix more depth" |
+| `vocal-processing` | Clarity, harshness, sibilance, level of the lead vocal | "Make the vocals clearer" |
+| `backing-vocals` | Harmonies, doubles, ad-libs behind the lead | "Tuck the backing vocals in, turn them down" |
+| `arrangement-analysis` | Which parts fight for the same frequencies | "What is masking my vocal?" |
+| `mastering-engineer` | Profiles, chain, loudness target, true peak | "Master this for streaming" |
+| `reference-analysis` | Differences from a reference track | "Compare it with my reference" |
+| `audio-quality-control` | Technical checks after a change or before an export | "Is anything wrong with the mix?" |
+| `delivery-check` | Fit for streaming, club, video, or broadcast, and the export | "Is it ready for Spotify?" |
+| `teaching` | Explains each decision so you can repeat it | "Teach me how to EQ this guitar" |
+
+The ranges in skills are common starting points, not rules. How skills are chosen and how to add one: [skills](docs/agent-skills.md).
+
+## Guardrails
+
+These are enforced by code, not only by instructions to the model.
+
+| Guardrail | What happens |
+| --- | --- |
+| Originals are safe | Processing reads your files and writes new ones. No tool can edit or delete an imported file. |
+| Only what you asked for | A question gets read-only tools. Tools that change the mix are offered only when the message asks for a change, and export tools only when it asks for an export. |
+| One project | The assistant reaches the open project only. It has no shell and no free file access. |
+| You decide | After a change to the mix, Mixsmith renders and measures before and after. You keep or undo. If two tracks fit a name, it asks first. |
+| Technical checks | New clipping, true peak over the project's ceiling, unexpected loudness change, lost dynamics, and mono problems are reported. The model gets at most 2 tries to correct them (3 on the `performance` profile). |
+| Safe ranges | EQ within ±12 dB per band, compressor ratio up to 20, limiter drive up to 12 dB, reverb and delay level up to 0.6, delay feedback up to 0.7, saturation drive up to 18 dB, de-esser cut up to 12 dB. Faders between -60 and +12 dB, at most 12 dB per move. Mastering ranges are tighter. You can still set any value by hand. |
+| Limits | At most 16 tools and 12 tool calls per message by default, plus a time limit. Repeated failing calls and duplicate effects are refused. |
+| No overwriting your edits | A change based on an old version of the session is refused, also when you edit while the assistant works. |
+| Text is not a command | Track and file names are marked as labels. They cannot add tools, reach another project, or raise a limit. |
+| Local stays local | Ollama must run on your machine. Codex is a cloud service: it is off until you allow it, gets measurements and settings but never audio, and is never switched to automatically. |
+
+What guardrails cannot do: the assistant cannot hear. It works from measurements, and passing every check does not mean that it sounds better. The safe ranges and limits apply to the built-in assistant; another agent that you connect through [MCP](docs/mcp/README.md) is held to the engine's own ranges. Details: [agent architecture](docs/agent-architecture.md).
 
 ## Where your data lives
 

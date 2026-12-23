@@ -13,15 +13,20 @@ from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 from app.audio.analysis import AnalysisReport, ComparisonReport, MaskingReport
 from app.audio.effects import (
     MAX_CHAIN_LENGTH,
+    ChorusEffect,
     CompressorEffect,
+    DeEsserEffect,
+    DelayEffect,
     Effect,
     EffectChain,
+    GateEffect,
     HighPassEffect,
     LimiterEffect,
     LowPassEffect,
     ParametricEQEffect,
     ReverbEffect,
     SaturationEffect,
+    StereoWidthEffect,
 )
 from app.audio.io import AudioFormat, WriteFormat
 from app.schemas.audio import MAX_RENDER_SECONDS, MasterBus, RenderKind, RenderStatus
@@ -75,8 +80,9 @@ EffectIndex = Annotated[
     int, Field(ge=0, lt=MAX_CHAIN_LENGTH, description="Position of the effect in the chain, from 0")
 ]
 EffectType = Literal[
-    "gain", "pan", "highpass", "lowpass", "eq", "compressor", "limiter", "reverb", "saturation"
-]
+    "gain", "pan", "highpass", "lowpass", "eq", "compressor", "limiter", "reverb", "saturation",
+    "stereo_width", "deesser", "gate", "delay", "chorus",
+]  # fmt: skip
 
 
 class ToolInput(BaseModel):
@@ -198,6 +204,11 @@ ApplyReverbInput = _effect_input("ApplyReverbInput", ReverbEffect, "Add a reverb
 ApplyHighPassInput = _effect_input("ApplyHighPassInput", HighPassEffect, "Add a high-pass filter")
 ApplyLowPassInput = _effect_input("ApplyLowPassInput", LowPassEffect, "Add a low-pass filter")
 ApplySaturationInput = _effect_input("ApplySaturationInput", SaturationEffect, "Add saturation")
+ApplyStereoWidthInput = _effect_input("ApplyStereoWidthInput", StereoWidthEffect, "Add width")
+ApplyDeEsserInput = _effect_input("ApplyDeEsserInput", DeEsserEffect, "Add a de-esser")
+ApplyGateInput = _effect_input("ApplyGateInput", GateEffect, "Add a gate")
+ApplyDelayInput = _effect_input("ApplyDelayInput", DelayEffect, "Add a delay")
+ApplyChorusInput = _effect_input("ApplyChorusInput", ChorusEffect, "Add a chorus")
 
 
 class UpdateEffectInput(EffectTarget):

@@ -27,6 +27,9 @@ class AgentConversation(Base):
     title: Mapped[str] = mapped_column(String(200))
     # The provider's own id for the conversation (Codex thread id), to resume it.
     provider_session_id: Mapped[str | None] = mapped_column(String(200))
+    # Token counts of that session when it last reported them. Codex reports session totals,
+    # so a reply's own tokens are the difference. None: unknown.
+    session_usage: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     # Rolling summary of messages up to summary["through"] (app.agents.memory.Summary).
     summary: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(

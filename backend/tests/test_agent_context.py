@@ -3,6 +3,7 @@ the parts of an assistant run that need no provider."""
 
 # ruff: noqa: RUF001  (Turkish letters are intended)
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -93,7 +94,7 @@ def test_ambiguous_track_needs_a_question(facts: SessionFacts) -> None:
 
 def test_every_skill_is_complete_and_uses_real_tools() -> None:
     skills = get_skills()
-    assert len(skills.all()) == 6
+    assert len(skills.all()) == 16
     for skill in skills.all():
         assert set(skill.tools) <= set(REGISTRY.names()), skill.name
         text = (SKILLS_DIR / skill.name / "SKILL.md").read_text()
@@ -113,6 +114,70 @@ def test_every_skill_is_complete_and_uses_real_tools() -> None:
         sizes = [len(skill.render(level)) for level in range(4)]
         assert sizes == sorted(sizes, reverse=True)
         assert sizes[3] < sizes[0]
+
+
+@pytest.mark.parametrize(
+    ("message", "skill", "general"),
+    [
+        ("Make the drums punchier", "drum-processing", "mixing-engineer"),
+        ("Davulu düzelt", "drum-processing", "mixing-engineer"),
+        ("Turn the bass down 2 dB", "low-end", "mixing-engineer"),
+        ("Basları azalt", "low-end", "mixing-engineer"),
+        ("Make the mix wider", "stereo-depth", "mixing-engineer"),
+        ("Give me a rough balance", "gain-staging", "mixing-engineer"),
+        ("Mikse kaba denge ile başla", "gain-staging", "mixing-engineer"),
+        ("Is there enough headroom?", "gain-staging", "mixing-engineer"),
+        ("Make the guitar warmer", "guitar-processing", "mixing-engineer"),
+        ("Make the piano softer", "keys-synths", "mixing-engineer"),
+        ("Arka vokalleri biraz kıs", "backing-vocals", "vocal-processing"),
+        ("Aranjmanda çakışma var mı?", "arrangement-analysis", "mixing-engineer"),
+        ("Is it ready for Spotify?", "delivery-check", "audio-quality-control"),
+        ("Export the mix for club", "delivery-check", "audio-quality-control"),
+        ("Bana adım adım öğret", "teaching", "mixing-engineer"),
+    ],
+)
+def test_specialist_replaces_the_general_skill(
+    facts: SessionFacts, message: str, skill: str, general: str
+) -> None:
+    skills = detect(message, facts).skills
+    assert skill in skills
+    assert general not in skills
+
+
+def test_skill_choice_stays_small(facts: SessionFacts) -> None:
+    wide = detect("Balance the vocals, drums, bass and guitar", facts).skills
+    assert "mixing-engineer" in wide and "drum-processing" not in wide
+    both = detect("Balance the backing vocals behind the lead vocal", facts).skills
+    assert {"vocal-processing", "backing-vocals"} <= set(both)
+    # A destination alone does not turn mastering into a delivery check.
+    assert "delivery-check" not in detect("Master this for streaming", facts).skills
+    # "bas" can also mean "press".
+    assert detect("Oynat tuşuna bas", facts).skills == []
+
+
+def test_teaching_changes_nothing_by_itself(facts: SessionFacts) -> None:
+    result = detect("Teach me how compression works", facts)
+    assert "teaching" in result.skills and not result.may_change
+    assert all(
+        REGISTRY.get(name).read_only for name in tools_for("Teach me how compression works", facts)
+    )
+
+
+def test_follow_up_keeps_the_specialist(facts: SessionFacts) -> None:
+    first = detect("How would you make the drums punchier?", facts)
+    assert not first.may_change
+    second = detect("Yes, do it", facts, previous=first.intents, previous_skills=first.skills)
+    assert second.may_change
+    assert "drum-processing" in second.skills and "mixing-engineer" not in second.skills
+
+
+@pytest.mark.parametrize("name", ["README.md", "docs/agent-skills.md"])
+def test_documented_skills_are_the_active_ones(name: str) -> None:
+    path = SKILLS_DIR.parents[1] / name
+    if not path.is_file():
+        pytest.skip("only the backend folder is mounted")
+    rows = re.findall(r"^\| `([a-z-]+)` \|", path.read_text(encoding="utf-8"), re.MULTILINE)
+    assert sorted(rows) == sorted(get_skills().names())
 
 
 def test_broken_skill_is_refused(tmp_path: Path) -> None:
@@ -151,7 +216,31 @@ def test_tools_fit_the_request(facts: SessionFacts) -> None:
     export = tools_for("Export the mix as WAV", facts)
     assert "export_audio" in export
     assert "set_track_gain" not in export
+    master = tools_for("Export the master for YouTube", facts)
+    assert {"export_audio", "export_master"} <= set(master)
     assert "analyze_reference" not in tools_for("Compare it with my reference", facts)
+
+
+def test_rare_effects_are_offered_when_the_words_ask_for_them(facts: SessionFacts) -> None:
+    rare = {"apply_deesser", "apply_gate", "apply_delay", "apply_chorus", "apply_stereo_width"}
+    assert not rare & set(tools_for("Make the vocals warmer", facts))
+    for message, tool in (
+        ("Reduce the sibilance on the vocals", "apply_deesser"),
+        ("Vokaldeki tıslamayı azalt", "apply_deesser"),
+        ("Gate the drums, there is too much bleed", "apply_gate"),
+        ("Add a delay to the vocals", "apply_delay"),
+        ("Vokale yankı ekle", "apply_delay"),
+        ("Add a chorus to the bass", "apply_chorus"),
+        ("Make the mix wider", "apply_stereo_width"),
+    ):
+        offered = tools_for(message, facts)
+        assert tool in offered, message
+        assert {"get_session", "analyze_track"} <= set(offered), message
+        assert len(offered) <= 16
+    # "Yes" says nothing about the effect that was suggested, so all are offered.
+    first = detect("How would you clean up the drums?", facts)
+    yes = detect("Yes, do it", facts, previous=first.intents, previous_skills=first.skills)
+    assert "apply_gate" in select_tools("Yes, do it", yes, facts, REGISTRY, get_skills())
 
 
 def test_small_schemas_hide_what_mixsmith_fills_in() -> None:
@@ -323,6 +412,19 @@ def test_toolbox_refuses_duplicates_unsafe_values_and_unknown_tools(
     loud = toolbox.call("set_track_gain", {"track_id": vocals, "gain_db": 24})
     assert loud["error"]["code"] == "unsafe_value"
     assert toolbox.call("export_audio", {})["error"]["code"] == "unknown_tool"
+
+
+def test_toolbox_limits_the_new_effects(studio: dict[str, Any]) -> None:
+    box = Toolbox(
+        REGISTRY, TestingSession, project_id=studio["id"], session_id=studio["session_id"]
+    )
+    vocals = studio["tracks"]["Vocals"]["id"]
+    wild = box.call("apply_delay", {"track_id": vocals, "feedback": 0.9})
+    assert wild["error"]["code"] == "unsafe_value"
+    added = box.call("apply_delay", {"track_id": vocals, "time_ms": 300})
+    assert added["ok"], added
+    change = {"track_id": vocals, "index": added["result"]["index"], "changes": {"wet_level": 0.9}}
+    assert box.call("update_effect", change)["error"]["code"] == "unsafe_value"
 
 
 def test_toolbox_stops_repeated_failures_and_counts_calls(toolbox: Toolbox) -> None:

@@ -44,7 +44,7 @@ and [mcp.json](mcp.json) (clients that use the `mcpServers` JSON format).
 | `analyze_reference` | no | Analyzes a file in `references/` |
 | `detect_frequency_masking` | no | Bands where tracks compete |
 | `set_track_gain` / `_pan` / `_mute` / `_solo` | settings | Mixer settings |
-| `apply_eq` / `apply_compression` / `apply_limiter` / `apply_reverb` | settings | Adds an effect to a track chain (`track_id`) or a master bus (`session_id`) |
+| `apply_eq` / `apply_compression` / `apply_limiter` / `apply_reverb` / `apply_deesser` / `apply_gate` / `apply_delay` / `apply_chorus` / `apply_stereo_width` | settings | Adds an effect to a track chain (`track_id`) or a master bus (`session_id`) |
 | `update_effect` / `remove_effect` | settings | Edits or removes the effect at an index |
 | `render_preview` | new file | Short render to `previews/`, with analysis and mastering metrics |
 | `get_render` | no | Render status, and optionally waits for it |

@@ -155,7 +155,13 @@ export class FakeBackend {
     const conversation = this.conversations.find((c) => c.active_run_id)!;
     const reply = conversation.messages.find((m) => m.role === "assistant" && m.run_id === "r1")!;
     const error = { code: "timeout", message: "The model took too long", retryable: true } as const;
-    Object.assign(reply, { content: text, status, error: status === "failed" ? error : null });
+    Object.assign(reply, {
+      content: text,
+      status,
+      error: status === "failed" ? error : null,
+      input_tokens: run.input_tokens ?? null,
+      output_tokens: run.output_tokens ?? null,
+    });
     Object.assign(conversation.runs[0]!, { active: false, state: status, ...run });
     if (!run.changes) conversation.runs = [];
     Object.assign(conversation, { active_run_id: null, running: false });
@@ -196,6 +202,8 @@ export class FakeBackend {
       tool_calls: [],
       notices: [],
       error: null,
+      input_tokens: null,
+      output_tokens: null,
     };
     // An earlier reply keeps its own run id.
     for (const old of conversation.messages) if (old.run_id === "r1") old.run_id = "r0";

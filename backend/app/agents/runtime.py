@@ -45,6 +45,9 @@ from app.agents.base import (
     TextDelta,
     ToolCallFinished,
     ToolCallStarted,
+    Usage,
+    UsageUpdate,
+    add_counts,
 )
 from app.agents.config import AssistantConfig, load_config
 from app.agents.context import SessionFacts, load_facts
@@ -398,8 +401,9 @@ class _Run:
         self.changes: list[dict[str, Any]] = []
         self.preview: RunPreview | None = None
         self.evaluation: EvaluationReport | None = None
-        self.input_tokens = 0
-        self.output_tokens = 0
+        # What the provider reported; None until it reports something.
+        self.input_tokens: int | None = None
+        self.output_tokens: int | None = None
         self.iterations = 0
         self.last_event: tuple[str, dict[str, Any]] | None = None
 
@@ -521,8 +525,8 @@ class _Run:
                 output_revision=self.changes[-1]["revision"] if self.changes else None,
                 iterations=self.iterations,
                 tool_calls=len(self.tool_calls),
-                input_tokens=self.input_tokens or None,
-                output_tokens=self.output_tokens or None,
+                input_tokens=self.input_tokens,
+                output_tokens=self.output_tokens,
                 finished_at=utcnow(),
             )
         except Exception:
@@ -557,9 +561,15 @@ class _Run:
         self.log.emit("state.changed", {"state": self.state})
         with self.rt.session_factory() as db:
             facts = load_facts(db, self.project_id, self.session_id)
-            previous = self.previous_intents(db)
+            previous, skills = self.previous_request(db)
         self.update(base_revision=facts.revision)
-        intent = detect(self.content, facts, selected_track_ids=self.selected, previous=previous)
+        intent = detect(
+            self.content,
+            facts,
+            selected_track_ids=self.selected,
+            previous=previous,
+            previous_skills=skills,
+        )
         chosen = self.rt.skills.select(intent.skills)
         self.update(intents=list(intent.intents), skills=intent.skills)
         self.log.emit(
@@ -578,14 +588,18 @@ class _Run:
             return
         self.work(facts, intent)
 
-    def previous_intents(self, db: Session) -> list[Intent]:
+    def previous_request(self, db: Session) -> tuple[list[Intent], list[str]]:
+        """What the last message was about, and the skills it used that still exist."""
         last = db.scalars(
             select(AgentRun)
             .where(AgentRun.conversation_id == self.conversation_id, AgentRun.id != self.run_id)
             .order_by(AgentRun.created_at.desc())
             .limit(1)
         ).first()
-        return cast(list[Intent], list(last.intents)) if last is not None else []
+        if last is None:
+            return [], []
+        known = set(self.rt.skills.names())
+        return cast(list[Intent], list(last.intents)), [s for s in last.skills if s in known]
 
     def propose_preference(self) -> None:
         text = preference_in(self.content)
@@ -872,15 +886,26 @@ class _Run:
                 self.tool_finished(event)
             elif isinstance(event, Notice):
                 self.notice(event.message, event.level)
+            elif isinstance(event, UsageUpdate):
+                self.log.emit(
+                    "usage.updated",
+                    {
+                        "input_tokens": add_counts(self.input_tokens, event.usage.input_tokens),
+                        "output_tokens": add_counts(self.output_tokens, event.usage.output_tokens),
+                    },
+                )
             elif isinstance(event, ErrorEvent):
                 failure = AgentError(
                     event.code, event.message, retryable=event.retryable, **event.details
                 )
             elif isinstance(event, Done):
                 done = event
-                if event.usage is not None:
-                    self.input_tokens += event.usage.input_tokens or 0
-                    self.output_tokens += event.usage.output_tokens or 0
+                usage = event.usage
+                if usage is not None and event.usage_is_session_total:
+                    usage = self.usage_since_last_turn(usage)
+                if usage is not None:
+                    self.input_tokens = add_counts(self.input_tokens, usage.input_tokens)
+                    self.output_tokens = add_counts(self.output_tokens, usage.output_tokens)
         if self.partial:
             # Text of a message that never completed (stopped or failed) is kept as shown.
             self.texts.append("".join(self.partial))
@@ -899,11 +924,38 @@ class _Run:
             if conversation is None:
                 return
             if event.provider_session_id:
+                if event.provider_session_id != conversation.provider_session_id:
+                    # A new provider session counts its tokens from zero.
+                    conversation.session_usage = {"input_tokens": 0, "output_tokens": 0}
                 self.provider_session_id = event.provider_session_id
                 conversation.provider_session_id = event.provider_session_id
             if event.model and not conversation.model:
                 conversation.model = event.model
             db.commit()
+
+    def usage_since_last_turn(self, total: Usage) -> Usage | None:
+        """This turn's part of a session total. Turns that ended without a report (stopped
+        or failed) are part of the next one. None if the earlier total is unknown."""
+        with self.rt.session_factory() as db:
+            conversation = db.get(AgentConversation, self.conversation_id)
+            if conversation is None:
+                return None
+            before = conversation.session_usage
+            conversation.session_usage = total.model_dump()
+            db.commit()
+        if before is None:
+            return None
+
+        def since(count: int | None, earlier: int | None) -> int | None:
+            if count is None or earlier is None:
+                return None
+            # Codex can restart its counters when it compacts a thread.
+            return count - earlier if count >= earlier else count
+
+        return Usage(
+            input_tokens=since(total.input_tokens, before.get("input_tokens")),
+            output_tokens=since(total.output_tokens, before.get("output_tokens")),
+        )
 
     # Tools
 

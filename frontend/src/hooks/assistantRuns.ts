@@ -8,7 +8,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { runEventsUrl, sendMessage } from "../api/assistant";
 import { ApiError, errorMessage } from "../api/client";
 import { followRun } from "../api/runStream";
-import type { RunEvent, RunPreview, RunState, ToolCallRecord } from "../api/types";
+import type { RunEvent, RunPreview, RunState, TokenUsage, ToolCallRecord } from "../api/types";
 
 /** The reply being worked on right now. */
 export interface LiveTurn {
@@ -25,6 +25,7 @@ export interface LiveTurn {
   notices: string[];
   preview: RunPreview | null;
   renderSeconds: number | null;
+  usage: TokenUsage | null;
   error: string | null;
   status: "streaming" | "completed" | "cancelled" | "failed";
 }
@@ -53,6 +54,7 @@ export function newTurn(prompt: string, selectedTrackIds: number[], runId: strin
     notices: [],
     preview: null,
     renderSeconds: null,
+    usage: null,
     error: null,
     status: "streaming",
   };
@@ -105,15 +107,28 @@ export function applyEvent(turn: LiveTurn, event: RunEvent): LiveTurn {
       return { ...turn, preview: event.data.preview };
     case "notice":
       return { ...turn, notices: [...turn.notices, event.data.message] };
+    case "usage.updated":
+      return { ...turn, usage: event.data };
     case "run.completed":
-      return { ...turn, status: "completed", state: event.data.state };
+      return {
+        ...turn,
+        status: "completed",
+        state: event.data.state,
+        usage: event.data.usage ?? turn.usage,
+      };
     case "run.cancelled":
-      return { ...turn, status: "cancelled", state: event.data.state };
+      return {
+        ...turn,
+        status: "cancelled",
+        state: event.data.state,
+        usage: event.data.usage ?? turn.usage,
+      };
     case "run.failed":
       return {
         ...turn,
         status: "failed",
         state: event.data.state,
+        usage: event.data.usage ?? turn.usage,
         error: event.data.error.message,
       };
     default:

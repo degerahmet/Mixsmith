@@ -271,6 +271,11 @@ SAFE_RANGES: dict[str, dict[str, tuple[float, float]]] = {
     "apply_limiter": {"input_gain_db": (0.0, 12.0), "ceiling_db": (-6.0, 0.0)},
     "apply_reverb": {"wet_level": (0.0, 0.6)},
     "apply_saturation": {"drive_db": (0.0, 18.0), "output_gain_db": (-12.0, 6.0)},
+    "apply_stereo_width": {"width": (0.0, 1.5)},
+    "apply_deesser": {"max_reduction_db": (0.0, 12.0)},
+    "apply_gate": {"threshold_db": (-90.0, -15.0), "reduction_db": (0.0, 60.0)},
+    "apply_delay": {"wet_level": (0.0, 0.6), "feedback": (0.0, 0.7)},
+    "apply_chorus": {"mix": (0.0, 0.6)},
     "set_track_gain": {"gain_db": (-60.0, 12.0)},
     # Mastering moves are small. "bands" is a list, so every band's gain is checked.
     "update_mastering_effect": {

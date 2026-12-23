@@ -4,7 +4,14 @@
  */
 import { formatDb, formatPan } from "../../audio/format";
 import type { AssistantAttachment } from "../../hooks/useAssistant";
-import type { ProviderId, Render, RunState, Track, ToolCallRecord } from "../../api/types";
+import type {
+  ProviderId,
+  Render,
+  RunState,
+  TokenUsage,
+  Track,
+  ToolCallRecord,
+} from "../../api/types";
 import type { IconName } from "../ui/Icon";
 
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
@@ -42,6 +49,29 @@ export function stateLabel(state: RunState, renderSeconds: number | null = null)
   return state === "rendering" && renderSeconds !== null && renderSeconds >= 2
     ? `${label} ${Math.round(renderSeconds)} s`
     : label;
+}
+
+// Tokens
+
+/** Adds up what was reported. A count nobody reported stays null. */
+export function sumUsage(items: (TokenUsage | null)[]): TokenUsage {
+  const sum = (key: keyof TokenUsage) => {
+    const known = items.map((item) => item?.[key] ?? null).filter((n) => n !== null);
+    return known.length > 0 ? known.reduce((a, b) => a + b, 0) : null;
+  };
+  return { input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens") };
+}
+
+/** "1,240 tokens (1,200 in, 40 out)", or null when nothing was reported. */
+export function usageLabel(usage: TokenUsage | null): string | null {
+  const input = usage?.input_tokens ?? null;
+  const output = usage?.output_tokens ?? null;
+  const n = (value: number) => value.toLocaleString("en-US");
+  if (input !== null && output !== null) {
+    return `${n(input + output)} tokens (${n(input)} in, ${n(output)} out)`;
+  }
+  if (input !== null) return `${n(input)} input tokens`;
+  return output !== null ? `${n(output)} output tokens` : null;
 }
 
 // Tool calls
@@ -203,6 +233,16 @@ export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
       return view(`Added a low-pass filter${where}`, "sliders");
     case "apply_saturation":
       return view(`Added saturation${where}`, "waves");
+    case "apply_stereo_width":
+      return view(`Changed the stereo width${where}`, "maximize");
+    case "apply_deesser":
+      return view(`Added a de-esser${where}`, "mic");
+    case "apply_gate":
+      return view(`Added a gate${where}`, "gauge");
+    case "apply_delay":
+      return view(`Added a delay${where}`, "repeat");
+    case "apply_chorus":
+      return view(`Added a chorus${where}`, "layers");
     case "get_track_details":
       return view("Read a track's settings", "layers");
     case "update_effect": {

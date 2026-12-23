@@ -148,3 +148,36 @@ test("an export is a readable file with the mix that was set, and originals do n
   const after = await files();
   after.forEach((data, index) => expect(data.equals(before[index]!)).toBe(true));
 });
+
+test("every effect in the menu is saved with the engine's own defaults", async ({
+  page,
+  request,
+}) => {
+  const project = await createProject(request, "Effects test", [{ name: "vocal", hz: 440 }], 2);
+  const track = `/api/projects/${project.id}/tracks/${project.tracks[0]!.id}`;
+  const { effects: types } = (await (await request.get("/api/audio/capabilities")).json()) as {
+    effects: string[];
+  };
+  const filled = await request.patch(track, { data: { effects: types.map((type) => ({ type })) } });
+  const defaults = ((await filled.json()) as { effects: { type: string }[] }).effects;
+  await request.patch(track, { data: { effects: [] } });
+
+  await page.goto(`/studio/${project.id}`);
+  await page.getByRole("tab", { name: "Effects" }).click();
+  await page.getByRole("button", { name: "Add effect" }).first().click();
+  const items = page.getByRole("menuitem");
+  await expect(items).toHaveCount(types.length);
+  await page.keyboard.press("Escape");
+  for (let i = 0; i < types.length; i++) {
+    await page.getByRole("button", { name: "Add effect" }).first().click();
+    const saved = page.waitForResponse(
+      (response) => response.request().method() === "PATCH" && response.url().endsWith(track),
+    );
+    await items.nth(i).click();
+    expect((await saved).ok()).toBeTruthy();
+  }
+  const { effects } = (await (await request.get(track)).json()) as { effects: { type: string }[] };
+  const byType = (list: { type: string }[]) =>
+    [...list].sort((a, b) => a.type.localeCompare(b.type));
+  expect(byType(effects)).toEqual(byType(defaults));
+});

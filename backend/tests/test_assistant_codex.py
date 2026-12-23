@@ -344,6 +344,8 @@ def test_streams_a_turn_and_resumes_the_thread(client: TestClient, fake_codex: P
 
     events = send(client, project_id, conversation_id, "And now?")
     assert events[-2]["text"] == "Resumed: the mix looks balanced."
+    # Codex reported 3000 and 95 for the whole thread; this reply is the difference.
+    assert events[-1]["usage"] == {"input_tokens": 1800, "output_tokens": 55}
     second = calls(state)[1]
     assert second["argv"][:2] == ["exec", "resume"]
     assert thread_id in second["argv"]
@@ -354,6 +356,7 @@ def test_streams_a_turn_and_resumes_the_thread(client: TestClient, fake_codex: P
 
     detail = client.get(f"{conversations_url(project_id)}/{conversation_id}").json()
     assert len(detail["messages"]) == 4
+    assert [m["input_tokens"] for m in detail["messages"]] == [None, 1200, None, 1800]
     assert detail["running"] is False
 
 
