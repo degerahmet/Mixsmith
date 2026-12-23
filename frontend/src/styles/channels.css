@@ -1007,3 +1007,20 @@ span.channel-fx {
   height: 22rem;
   padding: 0;
 }
+
+/* Buses: between the tracks and the master. */
+.strip-bus::before {
+  background: var(--accent);
+}
+
+.strip-bus-feeds {
+  align-items: center;
+  color: var(--fg-muted);
+  font-size: var(--text-micro);
+}
+
+.strip-add {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}

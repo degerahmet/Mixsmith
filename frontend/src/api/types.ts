@@ -229,9 +229,34 @@ export interface Track {
   mute: boolean;
   solo: boolean;
   effects: Effect[];
+  /** The bus the track goes through, or null for the master. */
+  output_bus: string | null;
+  sends: Send[];
   analyzed: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** A copy of a track, after its fader and pan, sent to a bus. */
+export interface Send {
+  bus: string;
+  level_db: number;
+}
+
+/** A group that tracks go through, or an effect that tracks send to. It feeds the master. */
+export interface Bus {
+  id: string;
+  name: string;
+  gain_db: number;
+  mute: boolean;
+  effects: Effect[];
+}
+
+export interface BusUpdate {
+  name?: string;
+  gain_db?: number;
+  mute?: boolean;
+  effects?: (Effect | EffectInput)[];
 }
 
 export interface TrackImportResult {
@@ -249,6 +274,8 @@ export interface TrackUpdate {
   mute?: boolean;
   solo?: boolean;
   effects?: (Effect | EffectInput)[];
+  output_bus?: string | null;
+  sends?: Send[];
 }
 
 export interface MasterBus {

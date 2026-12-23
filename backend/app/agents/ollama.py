@@ -63,7 +63,7 @@ from app.agents.base import (
 )
 from app.agents.config import AssistantConfig, OllamaConfig
 from app.agents.prompts import system_prompt
-from app.agents.toolbox import Toolbox, compact_tool
+from app.agents.toolbox import BUS_TOOLS, Toolbox, compact_tool
 
 logger = logging.getLogger(__name__)
 
@@ -672,7 +672,8 @@ class OllamaProvider(AgentProvider):
         user = {"role": "user", "content": turn.prompt}
         try:
             if use_tools and turn.toolbox is not None:
-                tools = [compact_tool(spec) for spec in turn.toolbox.specs()]
+                buses = not turn.toolbox.names().isdisjoint(BUS_TOOLS)
+                tools = [compact_tool(spec, buses=buses) for spec in turn.toolbox.specs()]
                 state.tool_tokens = int(len(json.dumps(tools)) / CHARS_PER_TOKEN)
                 messages = fit_history(
                     _system(turn, tools=True), history, user, budget - state.tool_tokens

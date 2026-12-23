@@ -385,7 +385,9 @@ class PlanValidator:
         if "project_id" in fields:
             arguments["project_id"] = plan.project_id
         is_effect_target = "track_id" in fields and "session_id" in fields
-        if "session_id" in fields and "session_id" not in arguments and not is_effect_target:
+        bus_chain = "bus_id" in arguments and "track_id" not in arguments
+        needs_session = not is_effect_target or bus_chain
+        if "session_id" in fields and "session_id" not in arguments and needs_session:
             arguments["session_id"] = facts.session_id
         if "expected_revision" in fields:
             arguments["expected_revision"] = facts.revision

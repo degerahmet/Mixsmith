@@ -399,6 +399,7 @@ class _Run:
         self.tool_calls: list[dict[str, Any]] = []
         self.notices: list[str] = []
         self.changes: list[dict[str, Any]] = []
+        self.bus_names: dict[str, str] = {}
         self.preview: RunPreview | None = None
         self.evaluation: EvaluationReport | None = None
         # What the provider reported; None until it reports something.
@@ -704,6 +705,7 @@ class _Run:
             project = db.get_one(Project, self.project_id)
             settings = track_service.capture_mix_settings(session)
             snapshot = {"settings": settings, "mix": renders.snapshot(project, session)}
+        self.bus_names = {b["id"]: str(b["name"]) for b in snapshot["mix"]["buses"]}
         self.update(snapshot=snapshot)
 
     def window(self) -> int:
@@ -1011,12 +1013,15 @@ class _Run:
             return None
         with self.rt.session_factory() as db:
             facts = load_facts(db, self.project_id, self.session_id)
+        # Kept over the whole run, so a bus that was just removed still has its name.
+        self.bus_names |= {bus["id"]: str(bus["name"]) for bus in facts.buses}
         track_id = arguments.get("track_id")
         track = facts.track(track_id) if isinstance(track_id, int) else None
         change = {
             "tool": tool,
             "track_id": track.id if track else None,
             "track": track.name if track else None,
+            "bus": self.bus_names.get(str(arguments.get("bus_id"))),
             "arguments": arguments,
             "revision": facts.revision,
         }

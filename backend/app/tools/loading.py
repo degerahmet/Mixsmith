@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.audio.types import AudioError
 from app.models import AudioSession, Project, Render, Track
-from app.services import chains, references, renders, sessions, workspace
+from app.services import buses, chains, references, renders, sessions, workspace
 from app.tools.registry import (
     AudioToolError,
     ConflictError,
@@ -33,7 +33,9 @@ def service_errors() -> Iterator[None]:
             expected_revision=exc.expected,
             current_revision=exc.current,
         ) from exc
-    except chains.ChainEditError as exc:
+    except buses.BusNotFoundError as exc:
+        raise NotFoundError(str(exc)) from exc
+    except (chains.ChainEditError, buses.RoutingError) as exc:
         raise InvalidArgumentsError(str(exc)) from exc
     except references.ReferenceError as exc:
         raise NotFoundError(str(exc)) from exc

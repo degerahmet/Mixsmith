@@ -1,19 +1,31 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  createBus,
   createRender,
+  deleteBus,
   deleteTrack,
   getMasking,
   getMaster,
   getTrackAnalysis,
   getWaveform,
   importTracks,
+  listBuses,
   listRenders,
   listTracks,
+  updateBus,
   updateMaster,
   updateTrack,
 } from "../api/audio";
-import type { MasterBus, MasterBusInput, RenderInput, Track, TrackUpdate } from "../api/types";
+import type {
+  Bus,
+  BusUpdate,
+  MasterBus,
+  MasterBusInput,
+  RenderInput,
+  Track,
+  TrackUpdate,
+} from "../api/types";
 
 // Session data lives under ["projects"], so the usual "invalidate projects" refreshes it.
 const sessionKey = (projectId: string, sessionId: number) =>
@@ -22,6 +34,8 @@ const tracksKey = (projectId: string, sessionId: number) =>
   [...sessionKey(projectId, sessionId), "tracks"] as const;
 const masterKey = (projectId: string, sessionId: number) =>
   [...sessionKey(projectId, sessionId), "master"] as const;
+const busesKey = (projectId: string, sessionId: number) =>
+  [...sessionKey(projectId, sessionId), "buses"] as const;
 const rendersKey = (projectId: string, sessionId: number) =>
   [...sessionKey(projectId, sessionId), "renders"] as const;
 
@@ -144,6 +158,55 @@ export function useUpdateMaster(projectId: string, sessionId: number) {
     error: mutation.error,
     isPending: mutation.isPending,
   };
+}
+
+export function useBuses(projectId: string, sessionId: number) {
+  return useQuery({
+    queryKey: busesKey(projectId, sessionId),
+    queryFn: ({ signal }) => listBuses(projectId, sessionId, signal),
+  });
+}
+
+export function useCreateBus(projectId: string, sessionId: number) {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: (name: string) => createBus(projectId, sessionId, name),
+    onSuccess: invalidate,
+  });
+}
+
+/** Bus changes, with a `preview` for dragging the fader like `useUpdateTrack`. */
+export function useUpdateBus(projectId: string, sessionId: number) {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateProjects();
+  const key = busesKey(projectId, sessionId);
+
+  function preview(busId: string, changes: BusUpdate) {
+    void queryClient.cancelQueries({ queryKey: key });
+    queryClient.setQueryData<Bus[]>(key, (buses) =>
+      buses?.map((bus) => (bus.id === busId ? ({ ...bus, ...changes } as Bus) : bus)),
+    );
+  }
+
+  const mutation = useMutation({
+    mutationFn: ({ busId, changes }: { busId: string; changes: BusUpdate }) =>
+      updateBus(projectId, sessionId, busId, changes),
+    onMutate: ({ busId, changes }) => preview(busId, changes),
+    onSettled: invalidate,
+  });
+  return {
+    preview,
+    commit: (busId: string, changes: BusUpdate) => mutation.mutate({ busId, changes }),
+    error: mutation.error,
+  };
+}
+
+export function useDeleteBus(projectId: string, sessionId: number) {
+  const invalidate = useInvalidateProjects();
+  return useMutation({
+    mutationFn: (busId: string) => deleteBus(projectId, sessionId, busId),
+    onSuccess: invalidate,
+  });
 }
 
 export function useMasking(projectId: string, sessionId: number) {

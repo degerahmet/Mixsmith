@@ -1,7 +1,7 @@
 ---
 name: backing-vocals
 description: Blend backing vocals, harmonies, doubles, and ad-libs behind the lead with level, pan, filters, and space. Use when the user names backing vocals or harmonies.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_highpass apply_eq apply_compression apply_lowpass apply_reverb apply_deesser apply_delay apply_chorus update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_highpass apply_eq apply_compression apply_lowpass apply_reverb apply_deesser apply_delay apply_chorus create_bus set_track_send update_bus set_track_output remove_bus update_effect remove_effect render_preview
 metadata:
   title: Backing vocals
   version: "1"
@@ -32,6 +32,7 @@ Which track is the lead and which are backing, their levels, pan, chains, and ma
 ## Principles
 
 - The lead stays as it is unless the user asks.
+- Several backing tracks are easier to hold together on one bus than one by one.
 - Doubles stay tight to the lead; harmonies can be wide.
 - Backing vocals usually need less top end than the lead.
 

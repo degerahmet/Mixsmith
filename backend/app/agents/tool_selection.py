@@ -4,9 +4,10 @@ allow, most important first so a small context can drop from the end."""
 import re
 
 from app.agents.context import SessionFacts
-from app.agents.intents import IntentResult, normalize
+from app.agents.intents import ROUTING, IntentResult, normalize
 from app.agents.policies import OUTPUT_TOOLS, needs_change_request
 from app.agents.skills import SkillRegistry
+from app.agents.toolbox import BUS_TOOLS
 from app.tools.registry import ToolRegistry
 
 READ_BASICS = ("get_session", "get_track_details")
@@ -15,7 +16,7 @@ GENERAL = ("get_session", "get_track_details", "list_tracks", "analyze_track", "
 # Never worth their size to an assistant that is already scoped to one project.
 NEVER = frozenset({"list_projects"})
 ASKS_FOR_RENDER = re.compile(r"\b(?:render|preview|bounce)\w*\b")
-# Effects that few messages need. They are offered when the words point at them, so the
+# Effects and routing that few messages need. They are offered when the words point at them, so the
 # common tools fit the limit and a small model has less to choose from.
 HINTED = {
     "apply_deesser": re.compile(r"\bde-?ess\w*|\bsibilan\w*|\bharsh\w*|\bess(?:es|y)?\b"),
@@ -32,8 +33,11 @@ HINTED = {
         r"\bside-?chain\w*|\bduck\w*|\bpump\w*|\bkick\b.*\b(?:bass|sub|808)\b|"
         r"\b(?:bass|sub|808)\b.*\bkick\b"
     ),
+    **dict.fromkeys(BUS_TOOLS, ROUTING),
     "apply_stereo_width": re.compile(r"\bwid(?:e|er|en\w*|th)\b|\bnarrow\w*|\bstereo\b|\bmono\b"),
 }
+# Nothing to do with these until a session has a bus; ``create_bus`` routes tracks itself.
+NEEDS_BUS = frozenset({"update_bus", "remove_bus", "set_track_output"})
 # Kept when the context is so small that most tools must go.
 CORE = (
     "get_session",
@@ -56,7 +60,10 @@ def select_tools(
     skills: SkillRegistry,
 ) -> list[str]:
     text = normalize(message)
-    has_effects = bool(facts.master_effects) or any(t.effects for t in facts.tracks)
+    chains = [t.effects for t in facts.tracks] + [bus["effects"] for bus in facts.buses]
+    has_effects = bool(facts.master_effects) or any(chains)
+    if any(normalize(str(bus["name"])) in text for bus in facts.buses):
+        text += " bus"
     wanted: list[str] = []
     for skill in skills.select(intent.skills):
         wanted += skill.tools
@@ -91,6 +98,8 @@ def select_tools(
             continue
         hint = HINTED.get(name)
         if hint is not None and not intent.follow_up and not hint.search(text):
+            continue
+        if name in NEEDS_BUS and not facts.buses:
             continue
         if name == "remove_effect" and not has_effects:
             continue

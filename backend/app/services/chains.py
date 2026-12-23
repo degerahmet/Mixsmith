@@ -1,10 +1,11 @@
-"""Edit effect chains one effect at a time, on a track or on a session's master bus.
+"""Edit effect chains one effect at a time: on a track, a bus, or a session's master bus.
 
 The REST API replaces whole chains; agents (MCP tools, assistants) work better with
 small steps: add an EQ, change one compressor setting, remove an effect. Every edit is
 validated by the effect models in ``app.audio.effects`` and bumps the session revision.
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
@@ -13,9 +14,17 @@ from sqlalchemy.orm import Session
 from app.audio.effects import MAX_CHAIN_LENGTH, Effect, SidechainEffect, dump_chain, parse_chain
 from app.db.types import utcnow
 from app.models import AudioSession, Project, Track
-from app.services import sessions, workspace
+from app.services import buses, sessions, workspace
 
-ChainTarget = Track | AudioSession
+
+@dataclass(frozen=True)
+class BusTarget:
+    session: AudioSession
+    bus_id: str
+
+
+# A session stands for its master bus.
+ChainTarget = Track | AudioSession | BusTarget
 
 
 class ChainEditError(ValueError):
@@ -23,10 +32,12 @@ class ChainEditError(ValueError):
 
 
 def session_of(target: ChainTarget) -> AudioSession:
-    return target.session if isinstance(target, Track) else target
+    return target if isinstance(target, AudioSession) else target.session
 
 
 def get_chain(target: ChainTarget) -> list[Effect]:
+    if isinstance(target, BusTarget):
+        return buses.find(target.session, target.bus_id).effects
     return parse_chain(target.effects if isinstance(target, Track) else target.master_effects)
 
 
@@ -37,6 +48,16 @@ def _save(
     chain: list[Effect],
     expected_revision: int | None,
 ) -> int:
+    if isinstance(target, BusTarget):
+        _, revision = buses.update(
+            db,
+            project,
+            target.session,
+            target.bus_id,
+            {"effects": dump_chain(chain)},
+            expected_revision=expected_revision,
+        )
+        return revision
     revision = sessions.bump_revision(db, session_of(target), expected_revision)
     if isinstance(target, Track):
         target.effects = dump_chain(chain)
@@ -58,7 +79,7 @@ def _check_index(chain: list[Effect], index: int) -> None:
 
 def _check_sidechain(target: ChainTarget, effect: SidechainEffect) -> None:
     if not isinstance(target, Track):
-        raise ChainEditError("A sidechain works on tracks, not on the master bus")
+        raise ChainEditError("A sidechain works on tracks, not on a bus")
     if effect.source is None:
         return
     if effect.source == target.stored_filename:

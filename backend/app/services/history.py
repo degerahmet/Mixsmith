@@ -58,7 +58,12 @@ SETTING_FIELDS = (
     "mute",
     "solo",
     "effects",
+    "output_bus",
+    "sends",
 )
+# Settings added after histories existed. A default is left out of the state, so a session
+# that does not use them keeps the hash it always had.
+DEFAULTS: dict[str, Any] = {"output_bus": None, "sends": []}
 
 
 @dataclass(frozen=True)
@@ -100,21 +105,37 @@ def capture_state(db: Session, session_id: int) -> dict[str, Any]:
             AudioSession.tempo_bpm,
             AudioSession.master_gain_db,
             AudioSession.master_effects,
+            AudioSession.buses,
         ).where(AudioSession.id == session_id)
     ).one()
     columns = [getattr(Track, name) for name in ("id", *SOURCE_FIELDS, *SETTING_FIELDS)]
     tracks = db.execute(
         select(*columns).where(Track.session_id == session_id).order_by(Track.position, Track.id)
     ).mappings()
-    return {
+    state = {
         "format": {
             "sample_rate": row.sample_rate,
             "bit_depth": row.bit_depth,
             "tempo_bpm": row.tempo_bpm,
         },
-        "tracks": [dict(track) for track in tracks],
+        "tracks": [
+            {
+                name: value
+                for name, value in track.items()
+                if name not in DEFAULTS or (value or DEFAULTS[name]) != DEFAULTS[name]
+            }
+            for track in tracks
+        ],
         "master": {"gain_db": row.master_gain_db, "effects": list(row.master_effects or [])},
     }
+    if row.buses:
+        state["buses"] = list(row.buses)
+    return state
+
+
+def setting(track: dict[str, Any], name: str) -> Any:
+    """A setting of a track in a stored state, also when it is left out as a default."""
+    return track.get(name, DEFAULTS[name]) if name in DEFAULTS else track[name]
 
 
 def state_hash(state: dict[str, Any]) -> str:
@@ -180,10 +201,61 @@ def _effect_scope(prefix: str, before: list[Any], after: list[Any]) -> list[str]
     ]
 
 
+def _bus_changes(before: list[Any], after: list[Any]) -> tuple[list[str], list[str]]:
+    lines: list[str] = []
+    scope: list[str] = []
+    old, new = {b["id"]: b for b in before}, {b["id"]: b for b in after}
+    for verb, some, others in (("Added", new, old), ("Removed", old, new)):
+        for key, bus in some.items():
+            if key not in others:
+                lines.append(f"{verb} bus {bus['name']}")
+                scope.append(f"bus:{key}")
+    for key, bus in new.items():
+        previous = old.get(key)
+        if previous is None:
+            continue
+        who = f"{bus['name']} bus"
+        for name in ("name", "gain_db", "mute"):
+            a, b = previous[name], bus[name]
+            if a == b:
+                continue
+            scope.append(f"bus:{key}:{name}")
+            if name == "mute":
+                lines.append(f"{who}: {'muted' if b else 'unmuted'}")
+            else:
+                unit = _UNITS.get(name, "")
+                lines.append(f"{who}: {_FIELD_LABELS[name]} {_number(a)} → {_number(b)}{unit}")
+        if previous["effects"] != bus["effects"]:
+            scope += _effect_scope(f"bus:{key}:effects", previous["effects"], bus["effects"])
+            lines += _effect_changes(who, previous["effects"], bus["effects"])
+    return lines, scope
+
+
+def _send_changes(
+    who: str, prefix: str, before: list[Any], after: list[Any], names: dict[str, str]
+) -> tuple[list[str], list[str]]:
+    lines: list[str] = []
+    scope: list[str] = []
+    old, new = ({s["bus"]: s["level_db"] for s in sends} for sends in (before, after))
+    for bus in dict.fromkeys([*old, *new]):
+        if old.get(bus) == new.get(bus):
+            continue
+        name = names.get(bus, "a removed bus")
+        if bus not in new:
+            lines.append(f"{who}: removed send to {name}")
+        else:
+            lines.append(f"{who}: send to {name} at {_number(new[bus])} dB")
+        # Only moving the level is a sweep that may merge with the next one.
+        scope.append(f"{prefix}:level:{bus}" if bus in old and bus in new else f"{prefix}:sends")
+    return lines, scope
+
+
 def diff(before: dict[str, Any], after: dict[str, Any]) -> tuple[list[str], list[str]]:
     """What changed between two states: readable lines, and the settings touched."""
     lines: list[str] = []
     scope: list[str] = []
+    buses = [*before.get("buses", []), *after.get("buses", [])]
+    bus_names = {bus["id"]: str(bus["name"]) for bus in buses}
     old = {t["stored_filename"]: t for t in before["tracks"]}
     new = {t["stored_filename"]: t for t in after["tracks"]}
     for key, track in new.items():
@@ -200,19 +272,29 @@ def diff(before: dict[str, Any], after: dict[str, Any]) -> tuple[list[str], list
             continue
         who = track["name"]
         for name in SETTING_FIELDS:
-            a, b = previous[name], track[name]
+            a, b = setting(previous, name), setting(track, name)
             if a == b:
+                continue
+            if name == "sends":
+                more = _send_changes(who, f"track:{key}", a, b, bus_names)
+                lines += more[0]
+                scope += more[1]
                 continue
             if name == "effects":
                 scope += _effect_scope(f"track:{key}:effects", a, b)
                 lines += _effect_changes(who, a, b)
                 continue
             scope.append(f"track:{key}:{name}")
-            if name in ("mute", "solo"):
+            if name == "output_bus":
+                lines.append(f"{who}: output to {bus_names.get(b, 'the master')}")
+            elif name in ("mute", "solo"):
                 lines.append(f"{who}: {'' if b else 'un'}{name}{'d' if name == 'mute' else 'ed'}")
             else:
                 unit = _UNITS.get(name, "")
                 lines.append(f"{who}: {_FIELD_LABELS[name]} {_number(a)} → {_number(b)}{unit}")
+    more = _bus_changes(before.get("buses", []), after.get("buses", []))
+    lines += more[0]
+    scope += more[1]
     if before["master"]["gain_db"] != after["master"]["gain_db"]:
         scope.append("master:gain_db")
         lines.append(
@@ -330,12 +412,16 @@ def is_referenced(db: Session, revision: SessionRevision) -> bool:
 def _is_separate_decision(scope: str) -> bool:
     """Switches, renames, and added or removed items stand alone, however quickly they
     follow each other. Only continuous controls (faders, knobs) are swept."""
-    return (scope.count(":") == 1 and scope.startswith("track:")) or scope.rsplit(":", 1)[1] in (
+    return (scope.count(":") == 1 and scope.startswith(("track:", "bus:"))) or scope.rsplit(":", 1)[
+        1
+    ] in (
         "mute",
         "solo",
         "name",
         "role",
         "position",
+        "output_bus",
+        "sends",
         "chain",
         "bypass",
         "enabled",

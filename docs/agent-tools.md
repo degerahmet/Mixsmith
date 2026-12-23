@@ -11,10 +11,10 @@ The tools of the chosen skills, at most 16, minus:
 
 - tools that change the mix, if the message does not ask for a change;
 - `export_audio`, unless an export is asked for;
-- effects few messages need (de-esser, gate, delay, chorus, stereo width, multiband,
-  sidechain), unless the words
-  point at them (`HINTED` in `tool_selection.py`) or the message is a follow-up;
-- tools that cannot help now (masking with one track, removing effects when there are none).
+- effects and routing few messages need (de-esser, gate, delay, chorus, stereo width,
+  multiband, sidechain, buses, sends), unless the words point at them (`HINTED` in `tool_selection.py`) or the message is a follow-up;
+- tools that cannot help now (masking with one track, removing effects when there are none, changing
+  a bus when there is none).
 
 The model sees compact schemas. Ids and revisions are filled in for it.
 
@@ -27,7 +27,7 @@ The model sees compact schemas. Ids and revisions are filled in for it.
 | Only this message's tools and this project | A model cannot reach anything else |
 | Limited number of calls | No endless loops |
 | A failing call is not repeated unchanged more than three times, a measurement not repeated without a change, the same effect not added twice | Small models repeat themselves |
-| Values inside `SAFE_RANGES`, and at most 12 dB of fader change at once | No extreme settings |
+| Values inside `SAFE_RANGES`, and at most 12 dB of track or bus fader change at once | No extreme settings |
 | The revision must be current | Your own edits are not overwritten |
 | Heavy work waits for a slot | Playback stays smooth on small machines |
 

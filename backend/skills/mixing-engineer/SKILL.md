@@ -1,7 +1,7 @@
 ---
 name: mixing-engineer
 description: Balance and shape tracks with faders, pan, EQ, compression, filters, saturation, and reverb. Use for requests to change how tracks sit together. Not for the master bus or loudness targets.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan set_track_mute set_track_solo apply_eq apply_compression apply_highpass apply_lowpass apply_reverb apply_saturation apply_deesser apply_gate apply_delay apply_chorus apply_stereo_width apply_sidechain apply_multiband update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan set_track_mute set_track_solo apply_eq apply_compression apply_highpass apply_lowpass apply_reverb apply_saturation apply_deesser apply_gate apply_delay apply_chorus apply_stereo_width apply_sidechain apply_multiband create_bus set_track_send update_bus set_track_output remove_bus update_effect remove_effect render_preview
 metadata:
   title: Mixing
   version: "1"
@@ -34,6 +34,8 @@ Selected tracks, each involved track's fader, pan, and ordered chain, and the me
 - Keep the user's creative choices: change only what the request is about.
 - Cut the masking track before boosting the masked one.
 - Order matters: corrective EQ, compression, tonal EQ, then space.
+- Group tracks on a bus to treat them as one; share one reverb by sending tracks to an effect bus.
+- An effect on a bus that tracks send to should be fully wet (reverb: dry_level 0).
 
 ## Parameter safety
 

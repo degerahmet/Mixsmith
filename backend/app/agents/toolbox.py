@@ -169,6 +169,10 @@ class Toolbox:
             and self.session_id is not None
         ):
             args.setdefault("session_id", self.session_id)
+        chain_of_bus = args.get("bus_id") and not args.get("track_id")
+        if chain_of_bus and "track_id" in fields and "session_id" in fields:
+            # Naming a bus is enough: buses belong to the session.
+            args.setdefault("session_id", self.session_id)
         # Without a source, mastering means the mix that is open in the studio.
         sources = ("session_id", "render_id", "track_id")
         if name in MASTER_SOURCE_TOOLS and not any(args.get(key) for key in sources):
@@ -244,8 +248,13 @@ class Toolbox:
                         f"{path}={value:g} is outside the range an assistant may use "
                         f"({low:g} to {high:g}). The user can set it in the mixer.",
                     )
-        if name == "set_track_gain" and isinstance(args.get("gain_db"), int | float):
-            now = self._track_gain(args.get("track_id"))
+        faders = {
+            "set_track_gain": ("track_id", self._track_gain),
+            "update_bus": ("bus_id", self._bus_gain),
+        }
+        if name in faders and isinstance(args.get("gain_db"), int | float):
+            key, read = faders[name]
+            now = read(args.get(key))
             if now is not None and abs(float(args["gain_db"]) - now) > MAX_GAIN_CHANGE_DB:
                 return failure(
                     "unsafe_value",
@@ -378,6 +387,19 @@ class Toolbox:
             track = self._track(db, track_id)
             return None if track is None else float(track.gain_db)
 
+    def _bus(self, db: Session, bus_id: Any) -> Json | None:
+        from app.models import AudioSession
+
+        session = db.get(AudioSession, self.session_id) if self.session_id is not None else None
+        if session is None or session.project_id != self.project_id:
+            return None
+        return next((bus for bus in session.buses or [] if bus["id"] == bus_id), None)
+
+    def _bus_gain(self, bus_id: Any) -> float | None:
+        with self.context.db() as db:
+            bus = self._bus(db, bus_id)
+            return None if bus is None else float(bus["gain_db"])
+
     def _effect_type(self, args: Json) -> str | None:
         from app.models import AudioSession
 
@@ -386,6 +408,9 @@ class Toolbox:
             if args.get("track_id") is not None:
                 track = self._track(db, args["track_id"])
                 chain = track.effects if track is not None else None
+            elif args.get("bus_id") is not None:
+                bus = self._bus(db, args["bus_id"])
+                chain = bus["effects"] if bus is not None else None
             elif isinstance(args.get("session_id"), int):
                 session = db.get(AudioSession, args["session_id"])
                 if session is not None and session.project_id == self.project_id:
@@ -423,13 +448,21 @@ def _compact(node: Any) -> Any:
     return out
 
 
-def compact_tool(spec: ToolSpec[Any, Any]) -> Json:
-    """An Ollama tool definition without the fields the toolbox fills in."""
+BUS_TOOLS = ("create_bus", "set_track_send", "update_bus", "set_track_output", "remove_bus")
+
+
+def compact_tool(spec: ToolSpec[Any, Any], *, buses: bool = False) -> Json:
+    """An Ollama tool definition without the fields the toolbox fills in.
+
+    ``buses`` keeps the bus target of effect tools, which few messages need.
+    """
     schema = spec.input_schema()
     fields = spec.input_model.model_fields
     hidden = set(HIDDEN_FIELDS)
     if "session_id" in fields and fields["session_id"].is_required():
         hidden.add("session_id")
+    if not buses and spec.name not in BUS_TOOLS:
+        hidden.add("bus_id")
     properties = {
         name: _compact(prop)
         for name, prop in schema.get("properties", {}).items()

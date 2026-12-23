@@ -245,6 +245,22 @@ def test_rare_effects_are_offered_when_the_words_ask_for_them(facts: SessionFact
     assert "apply_gate" in select_tools("Yes, do it", yes, facts, REGISTRY, get_skills())
 
 
+def test_bus_tools_follow_the_words_and_the_session(facts: SessionFacts) -> None:
+    for message in ("Create a drum bus", "Put the vocal and guitar in the same reverb"):
+        names = tools_for(message, facts)
+        assert {"create_bus", "set_track_send"} <= set(names), message
+        # There is no bus to change yet.
+        assert not {"update_bus", "remove_bus", "set_track_output"} & set(names)
+    bus = {"id": "ab12", "name": "Glue", "gain_db": 0.0, "mute": False, "effects": []}
+    with_bus = replace(facts, buses=(bus,))
+    assert {"update_bus", "remove_bus"} <= set(tools_for("Turn the drum bus down", with_bus))
+    assert "update_bus" in tools_for("Turn glue down 2 dB", with_bus)
+    assert "create_bus" not in tools_for("Turn the bass down 2 dB", with_bus)
+    assert "mastering" not in detect("Route the bass to the master", facts).intents
+    state = project_state(context_input(with_bus, "Turn glue down"), 0)
+    assert state["buses"][0]["name"] == "Glue"
+
+
 def test_small_schemas_hide_what_mixsmith_fills_in() -> None:
     tool = compact_tool(REGISTRY.get("apply_eq"))["function"]
     assert "track_id" in tool["parameters"]["properties"]
