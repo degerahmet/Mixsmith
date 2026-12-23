@@ -84,6 +84,11 @@ ROUTING = re.compile(
     r"\bbus(?:es|ses)?\b|\bgroup(?:s|ed|ing)?\b|\bsends?\b(?! me)|\b(?:fx|effect) returns?\b|"
     r"\bparallel\b|\brout(?:e|es|ed|ing)\b|\b(?:shared|same) (?:reverb|delay)\b"
 )
+# Tempo, key, and parts of the song.
+STRUCTURE = re.compile(
+    r"\btempo\w*|\bbpm\b|\bkey\b|\bsections?\b|\b(?:pre-?)?chorus(?:es)?\b(?! effect)|\bverses?\b|"
+    r"\bbridges?\b|\bintro\b|\boutro\b|\bdrop\b|\bstructure\b"
+)
 ROUTE_WORDS = re.compile(r"\b(?:create|group|route|send|put|move|delete)\b")
 TO_MASTER = re.compile(r"\b(?:to|into) (?:the )?master\b")
 
@@ -166,6 +171,9 @@ TURKISH: tuple[tuple[str, str], ...] = (
     (r"\bgrup(?:la|ta|a|lar|u)?\w*", "group"),
     (r"\bortak (?:bir )?(?:reverb|delay|yankı)\w*", "shared reverb"),
     (r"\bgönder\w*|\byönlendir\w*", "send"),
+    (r"\bnakarat\w*", "chorus"),
+    (r"\bbölüm\w*", "section"),
+    (r"\bhangi ton\w*|\btonu ne\b|\btonalite\w*", "key"),
     (r"\byankı\w*|\beko\w*", "echo"),
     (r"\böğret\w*|\böğren\w*|\badım adım\b", "teach"),
     (r"\bmiks\w*", "mix"),
@@ -334,6 +342,8 @@ def detect(
         found.append("quality_review")
     measured = any(pattern.search(text) for pattern in ANALYSIS_TERMS.values())
     if measured or re.search(r"\banaly[sz]\w*|\bmeasur\w*", text):
+        found.append("audio_analysis")
+    if not found and STRUCTURE.search(text) and question:
         found.append("audio_analysis")
     if not found and INSPECT.search(text) and (question or MEASURE.search(text)):
         found.append("project_inspection")

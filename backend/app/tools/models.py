@@ -31,6 +31,7 @@ from app.audio.effects import (
 )
 from app.audio.io import AudioFormat, WriteFormat
 from app.audio.routing import BUS_ID_PATTERN, Bus, Send
+from app.audio.structure import Key, NamedSection, Tempo
 from app.schemas.audio import MAX_RENDER_SECONDS, MasterBus, RenderKind, RenderStatus
 from app.schemas.project import BitDepth, ProjectSettings, SampleRate
 from app.services.mastering import MasteringMetrics
@@ -500,6 +501,16 @@ class MixAnalysis(BaseModel):
     session_id: int
     revision: int
     analysis: AnalysisReport
+
+
+class StructureResult(BaseModel):
+    project_id: str
+    session_id: int
+    # Estimates, not facts: half or double tempo and relative keys are common mistakes.
+    tempo: Tempo | None
+    key: Key | None
+    sections: list[NamedSection]
+    sections_named_by_user: bool
 
 
 class ReferenceAnalysis(BaseModel):

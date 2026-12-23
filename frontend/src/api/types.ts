@@ -259,6 +259,28 @@ export interface BusUpdate {
   effects?: (Effect | EffectInput)[];
 }
 
+export interface NamedSection {
+  name: string;
+  start_seconds: number;
+  end_seconds: number;
+}
+
+/** Estimated from the sound. `null` where nothing clear was found. */
+export interface SongStructure {
+  duration_seconds: number;
+  tempo: { bpm: number; confidence: number; alternatives: number[] } | null;
+  key: { name: string; confidence: number; alternatives: string[] } | null;
+  sections: { start_seconds: number; end_seconds: number; label: string; level_db: number }[];
+}
+
+export interface StructureRead {
+  /** `null` until it was asked for, and after the tracks changed. */
+  estimate: SongStructure | null;
+  /** The user's sections, or the estimated ones. */
+  sections: NamedSection[];
+  edited: boolean;
+}
+
 export interface TrackImportResult {
   tracks: Track[];
   warnings: string[];

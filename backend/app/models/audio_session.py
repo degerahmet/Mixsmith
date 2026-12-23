@@ -41,6 +41,9 @@ class AudioSession(Base):
     # Buses (groups and effect returns) that tracks can feed, validated by
     # app.audio.routing.parse_buses.
     buses: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]")
+    # Sections the user named or moved (app.audio.structure.NamedSection). None uses the
+    # estimated ones. They mark places in time and do not change the sound.
+    sections: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
     # What an imported project held and what was not carried over
     # (app.importers.base.ImportReport). None for sessions built from plain files.
     import_report: Mapped[dict[str, Any] | None] = mapped_column(JSON)

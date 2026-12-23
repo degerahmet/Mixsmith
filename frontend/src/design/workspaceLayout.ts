@@ -20,6 +20,8 @@ export type WorkspaceMode = "studio" | "agent";
 export const TRACK_ROW_HEIGHT = 72;
 /** Height in px of the timeline ruler (and the channel list header above its rows). */
 export const RULER_HEIGHT = 28;
+/** With song sections above the time marks. */
+export const RULER_HEIGHT_SECTIONS = 44;
 
 /**
  * Resizable groups (react-resizable-panels Group ids):

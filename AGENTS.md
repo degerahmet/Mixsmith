@@ -73,6 +73,7 @@ DATA_DIR/
 - `AudioSession`: a mix of a project ("Main mix", "Radio edit"), with sample rate, bit depth, and tempo. Every new project gets a "Main mix". Tracks, processing chains, and renders will hang off sessions.
 - `Track`: an imported file or stem in a session: file facts (format, sample rate, channels, frames, bit depth, sha256), its name in `originals/`, mixer settings (`start_offset_seconds`, `gain_db`, `pan`, `mute`, `solo`), an ordered `effects` chain (JSON), routing (`output_bus`, `sends`), and a cached `analysis` of the original.
 - `AudioSession` also holds the master bus: `master_gain_db` and `master_effects`.
+- `AudioSession.sections`: names and places of song sections that the user edited, or null for the estimated ones. They do not change the sound, so they are not part of the revision or the history.
 - `AudioSession.revision` is bumped by every change to the session, its tracks, or its master bus (`app.services.sessions.bump_revision`, a conditional `UPDATE`). Services that change a session take an optional `expected_revision`. MCP tools always pass one and get a conflict if the revision is stale. New write paths must bump the revision in the same transaction as the change.
 - `SessionRevision`: the complete mixer state after every change (`app.services.history`, stored by a `before_commit` hook when `bump_revision` ran). Wrap writes in `history.source(...)` to say who made them and why. A new session or track setting must be added to the stored state, or a restore loses it. `Feedback` and `Preference` (the sound profile, confirmed by the user) go through `app.services.feedback` and `app.services.preferences`. See [docs/version-history.md](docs/version-history.md).
 - `Render`: an offline mixdown (`preview` to `previews/`, `export` to `exports/`) with status (`queued`, `running`, `done`, `failed`), output options, a `mix` snapshot of every setting used, and an `analysis` of the written file.
@@ -94,6 +95,7 @@ DATA_DIR/
 | `GET/POST /api/projects/{id}/sessions` | List or add audio sessions |
 | `GET/POST /api/projects/{id}/sessions/{sid}/tracks` | List tracks, or import files (multipart `files`, optional `start_offsets`, `roles`) |
 | `PUT /api/projects/{id}/sessions/{sid}/alignment` | Set several start offsets at once |
+| `GET/POST /api/projects/{id}/sessions/{sid}/structure`, `PUT .../sections` | Estimated tempo, key, and sections; the user's own sections |
 | `GET/PUT /api/projects/{id}/sessions/{sid}/master` | Master bus gain and effect chain |
 | `GET /api/projects/{id}/sessions/{sid}/masking` | Frequency masking between audible tracks |
 | `GET/POST /api/projects/{id}/sessions/{sid}/renders` | List renders, or queue one (202) |
@@ -151,6 +153,7 @@ Errors always have the shape `{"detail": "..."}`. Validation errors add `errors:
 - `analysis`: loudness (pyloudnorm), levels, dynamics, spectrum, clipping, stereo, silence, masking.
 - `premaster`, `mastering`: pre-master measurements, profiles, chain building, bounded loudness control, reference comparison, and evaluation. Bump `ANALYSIS_VERSION` when a measurement changes. See [docs/mastering-dsp.md](docs/mastering-dsp.md).
 - `separation`: runs the optional model in a separate process and environment. It must stay offline, and the backend must work without it. See [docs/vocal-separation.md](docs/vocal-separation.md).
+- `structure`: estimates tempo, key, and sections from a mono signal. `None` where nothing clear is found, and letters instead of guesses such as "chorus". `services/structure.py` runs it on the originals and caches the result in `previews/structure/`.
 - `mixer`: `render(tracks, master, options, buses=...)`. Builds the mix from time zero and then cuts the requested window, so previews match exports.
 - Everything must stay deterministic: no unseeded randomness, and create plugins fresh for each call.
 - Agent executions run on the orchestrator's scheduler (`app/agents/scheduler.py`); heavy stages take slots from `app/agents/resources.py`, sized by the hardware profile (`low_memory` by default, for 8 GB Macs).

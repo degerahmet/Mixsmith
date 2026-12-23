@@ -13,6 +13,7 @@ from app.api import (
     renders,
     revisions,
     separations,
+    structure,
     system,
     tracks,
     users,
@@ -22,6 +23,7 @@ api_router = APIRouter(prefix="/api")
 api_router.include_router(projects.router)
 api_router.include_router(imports.router)
 api_router.include_router(tracks.router)
+api_router.include_router(structure.router)
 api_router.include_router(renders.router)
 api_router.include_router(separations.router)
 api_router.include_router(revisions.router)

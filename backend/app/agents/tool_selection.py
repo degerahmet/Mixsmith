@@ -4,7 +4,7 @@ allow, most important first so a small context can drop from the end."""
 import re
 
 from app.agents.context import SessionFacts
-from app.agents.intents import ROUTING, IntentResult, normalize
+from app.agents.intents import ROUTING, STRUCTURE, IntentResult, normalize
 from app.agents.policies import OUTPUT_TOOLS, needs_change_request
 from app.agents.skills import SkillRegistry
 from app.agents.toolbox import BUS_TOOLS
@@ -12,12 +12,19 @@ from app.tools.registry import ToolRegistry
 
 READ_BASICS = ("get_session", "get_track_details")
 # A question that matched no skill: enough to look things up.
-GENERAL = ("get_session", "get_track_details", "list_tracks", "analyze_track", "analyze_mix")
+GENERAL = (
+    "get_session",
+    "get_track_details",
+    "list_tracks",
+    "analyze_track",
+    "analyze_mix",
+    "analyze_structure",
+)
 # Never worth their size to an assistant that is already scoped to one project.
 NEVER = frozenset({"list_projects"})
 ASKS_FOR_RENDER = re.compile(r"\b(?:render|preview|bounce)\w*\b")
-# Effects and routing that few messages need. They are offered when the words point at them, so the
-# common tools fit the limit and a small model has less to choose from.
+# Tools that few messages need. They are offered when the words point at them, so the common
+# tools fit the limit and a small model has less to choose from.
 HINTED = {
     "apply_deesser": re.compile(r"\bde-?ess\w*|\bsibilan\w*|\bharsh\w*|\bess(?:es|y)?\b"),
     "apply_gate": re.compile(
@@ -34,6 +41,7 @@ HINTED = {
         r"\b(?:bass|sub|808)\b.*\bkick\b"
     ),
     **dict.fromkeys(BUS_TOOLS, ROUTING),
+    "analyze_structure": STRUCTURE,
     "apply_stereo_width": re.compile(r"\bwid(?:e|er|en\w*|th)\b|\bnarrow\w*|\bstereo\b|\bmono\b"),
 }
 # Nothing to do with these until a session has a bus; ``create_bus`` routes tracks itself.
@@ -80,7 +88,9 @@ def select_tools(
         wanted = ["export_audio", *(n for n in wanted if n in OUTPUT_TOOLS), *wanted]
     ordered: list[str] = []
     # Measuring comes before changing, so the limit never cuts it.
-    measure = [name for name in ("analyze_track", "analyze_mix") if name in wanted]
+    measure = [
+        name for name in ("analyze_structure", "analyze_track", "analyze_mix") if name in wanted
+    ]
     for name in [*READ_BASICS, *measure, *wanted]:
         if name in ordered or name in NEVER or name not in registry.names():
             continue

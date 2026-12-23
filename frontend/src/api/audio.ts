@@ -7,7 +7,9 @@ import type {
   MasterBus,
   MasterBusInput,
   Render,
+  NamedSection,
   RenderInput,
+  StructureRead,
   Track,
   TrackImportResult,
   TrackUpdate,
@@ -142,6 +144,31 @@ export function updateBus(
 export function deleteBus(projectId: string, sessionId: number, busId: string): Promise<void> {
   return request<void>(`${sessionPath(projectId, sessionId)}/buses/${busId}`, {
     method: "DELETE",
+  });
+}
+
+export function getStructure(
+  projectId: string,
+  sessionId: number,
+  signal?: AbortSignal,
+): Promise<StructureRead> {
+  return request<StructureRead>(`${sessionPath(projectId, sessionId)}/structure`, { signal });
+}
+
+export function analyzeStructure(projectId: string, sessionId: number): Promise<StructureRead> {
+  return request<StructureRead>(`${sessionPath(projectId, sessionId)}/structure`, {
+    method: "POST",
+  });
+}
+
+export function saveSections(
+  projectId: string,
+  sessionId: number,
+  sections: NamedSection[],
+): Promise<StructureRead> {
+  return request<StructureRead>(`${sessionPath(projectId, sessionId)}/sections`, {
+    method: "PUT",
+    json: { sections },
   });
 }
 

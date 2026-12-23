@@ -41,7 +41,7 @@ Codex CLI is not available inside the container. Ollama on your machine is.
 
 **Separate.** Split a finished song into vocals and instrumental with a local model. Optional, and installed on its own. See [vocal separation](docs/vocal-separation.md).
 
-**Measure.** Loudness (LUFS), loudness range, sample and true peak, dynamics, spectrum, clipping, stereo correlation, and masking between tracks.
+**Measure.** Tempo, key, and song sections (estimates that you can correct: rename, move, split, and join sections), loudness (LUFS), loudness range, sample and true peak, dynamics, spectrum, clipping, stereo correlation, and masking between tracks.
 
 **Master.** Ten profiles plus your own, an adaptive chain you can edit, loudness and true-peak targets, reference tracks, a technical report, and WAV, FLAC, or MP3 export that is read back and measured. See [mastering](docs/mastering-engine.md).
 
