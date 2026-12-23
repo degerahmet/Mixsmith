@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.projects import get_project
 from app.audio.analysis import AnalysisReport, MaskingReport
+from app.audio.automation import curve_points, parse_automation
 from app.audio.effects import dump_chain, parse_chain
 from app.audio.io import AudioFormat
 from app.audio.routing import Bus, parse_sends
@@ -64,6 +65,7 @@ def get_track(db: Session, project: Project, track_id: int) -> Track:
 
 
 def to_read(project: Project, track: Track) -> TrackRead:
+    levels = parse_automation(track.automation)
     return TrackRead(
         id=track.id,
         session_id=track.session_id,
@@ -90,6 +92,8 @@ def to_read(project: Project, track: Track) -> TrackRead:
         effects=parse_chain(track.effects),
         output_bus=track.output_bus,
         sends=parse_sends(track.sends),
+        automation=levels,
+        level_curve=curve_points(levels),
         analyzed=track.analysis is not None,
         created_at=track.created_at,
         updated_at=track.updated_at,

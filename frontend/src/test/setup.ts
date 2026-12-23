@@ -28,6 +28,7 @@ const param = () => ({
   setTargetAtTime() {},
   setValueAtTime() {},
   linearRampToValueAtTime() {},
+  exponentialRampToValueAtTime() {},
   cancelScheduledValues() {},
 });
 const node = () => ({ connect() {}, disconnect() {}, gain: param(), pan: param() });

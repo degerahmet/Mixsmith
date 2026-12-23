@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.audio.analysis import AnalysisReport
+from app.audio.automation import MAX_CHANGES, LevelChange, check_order
 from app.audio.effects import EffectChain
 from app.audio.io import AudioFormat, WriteFormat
 from app.audio.routing import MAX_BUSES, Send
@@ -48,6 +49,9 @@ class TrackRead(BaseModel):
     effects: EffectChain
     output_bus: str | None
     sends: list[Send]
+    automation: list[LevelChange]
+    # The same as (seconds, dB) corners with straight lines between them, for playback.
+    level_curve: list[tuple[float, float]]
     analyzed: bool
     created_at: datetime
     updated_at: datetime
@@ -78,6 +82,8 @@ class TrackUpdate(BaseModel):
     # A bus of the session, or null for the master.
     output_bus: str | None = None
     sends: list[Send] | None = Field(default=None, max_length=MAX_BUSES)
+    # Replaces all level changes, in time order.
+    automation: list[LevelChange] | None = Field(default=None, max_length=MAX_CHANGES)
 
     @field_validator(
         "name",
@@ -89,11 +95,18 @@ class TrackUpdate(BaseModel):
         "solo",
         "effects",
         "sends",
+        "automation",
     )
     @classmethod
     def not_null(cls, value: object) -> object:
         if value is None:
             raise ValueError("Cannot be null")
+        return value
+
+    @field_validator("automation")
+    @classmethod
+    def in_order(cls, value: list[LevelChange]) -> list[LevelChange]:
+        check_order(value)
         return value
 
 

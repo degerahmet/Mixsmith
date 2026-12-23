@@ -68,7 +68,7 @@ from app.agents.roles import EvaluationRole
 from app.agents.run_events import RunEventHub, RunEventLog
 from app.agents.schemas import EvaluationReport, ExpectedOutcome, ValidationRequirements
 from app.agents.skills import SkillRegistry, get_skills
-from app.agents.tool_selection import select_tools
+from app.agents.tool_selection import named_tools, select_tools
 from app.agents.toolbox import Toolbox
 from app.db.types import utcnow
 from app.models import AgentConversation, AgentMessage, AgentRun, AudioSession, Project
@@ -415,6 +415,7 @@ class _Run:
             self.conversation_id = run.conversation_id
             self.session_id = cast(int, run.session_id)
             self.selected = list(run.selected_track_ids)
+            self.named: list[str] = []
             self.model = run.model
             self.provider_id = cast(ProviderId, run.provider)
             self.provider_session_id = conversation.provider_session_id
@@ -602,6 +603,20 @@ class _Run:
         known = set(self.rt.skills.names())
         return cast(list[Intent], list(last.intents)), [s for s in last.skills if s in known]
 
+    def previous_exchange(self) -> str:
+        """The last request and its answer, which a follow-up such as "do it" refers to."""
+        with self.rt.session_factory() as db:
+            rows = db.scalars(
+                select(AgentMessage.content)
+                .where(
+                    AgentMessage.conversation_id == self.conversation_id,
+                    AgentMessage.run_id.is_distinct_from(self.run_id),
+                )
+                .order_by(AgentMessage.position.desc())
+                .limit(2)
+            ).all()
+        return "\n".join(reversed(rows))
+
     def propose_preference(self) -> None:
         text = preference_in(self.content)
         if text is None:
@@ -653,7 +668,11 @@ class _Run:
     # Working with the provider
 
     def work(self, facts: SessionFacts, intent: IntentResult) -> None:
-        tools = select_tools(self.content, intent, facts, self.rt.registry, self.rt.skills)
+        previous = self.previous_exchange() if intent.follow_up else ""
+        self.named = named_tools(self.content, intent, previous)
+        tools = select_tools(
+            self.content, intent, facts, self.rt.registry, self.rt.skills, previous=previous
+        )
         toolbox = Toolbox(
             self.rt.registry,
             self.rt.session_factory,
@@ -752,6 +771,7 @@ class _Run:
                     history=history,
                     actions=actions,
                     decisions=decisions,
+                    named=self.named,
                 ),
                 Budget.local(window),
                 self.rt.registry,
@@ -1017,10 +1037,13 @@ class _Run:
         self.bus_names |= {bus["id"]: str(bus["name"]) for bus in facts.buses}
         track_id = arguments.get("track_id")
         track = facts.track(track_id) if isinstance(track_id, int) else None
+        several = [facts.track(i) for i in arguments.get("track_ids") or [] if isinstance(i, int)]
+        tracks = [track] if track else [t for t in several if t is not None]
         change = {
             "tool": tool,
             "track_id": track.id if track else None,
-            "track": track.name if track else None,
+            "track": ", ".join(t.name for t in tracks) or None,
+            "tracks": {t.id: t.name for t in tracks},
             "bus": self.bus_names.get(str(arguments.get("bus_id"))),
             "arguments": arguments,
             "revision": facts.revision,
@@ -1036,9 +1059,11 @@ class _Run:
         """Render the same stretch before and after the changes and compare them."""
         self.relieve_memory()
         window = min(self.policy.profile.analysis_window_seconds, max(facts.duration_seconds, 0.1))
-        # The middle of a song says more about it than its intro.
-        start = round(max(0.0, (facts.duration_seconds - window) / 2), 3)
-        affected = {c["track_id"]: c["track"] for c in self.changes if c["track_id"]}
+        # The middle of a song says more about it than its intro, and a change to one part of
+        # the song is only heard there. Later attempts keep the place, to compare with the
+        # same "before".
+        start = self.preview.start_seconds if self.preview else self.preview_start(facts, window)
+        affected = {i: name for c in self.changes for i, name in c["tracks"].items()}
         with self.rt.session_factory() as db:
             run = db.get_one(AgentRun, self.run_id)
             snapshot = cast(dict[str, Any], run.snapshot)
@@ -1095,6 +1120,19 @@ class _Run:
         self.update(preview=preview.model_dump(mode="json"))
         self.log.emit("preview.ready", {"preview": preview.model_dump(mode="json")})
         return report
+
+    def preview_start(self, facts: SessionFacts, window: float) -> float:
+        start = (facts.duration_seconds - window) / 2
+        places = [c["arguments"] for c in self.changes if c["tool"] == "set_section_level"]
+        if places:
+            sections = (facts.song or {}).get("sections", {})
+            named = {name.casefold(): span[0] for name, span in sections.items()}
+            at = places[0].get("start_seconds")
+            if at is None:
+                at = named.get(str(places[0].get("section")).strip().casefold(), start)
+            # Some of what comes before, so the step in level can be heard.
+            start = at - window / 4
+        return round(max(0.0, min(start, facts.duration_seconds - window)), 3)
 
     def render(
         self,

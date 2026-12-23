@@ -42,6 +42,8 @@ function fakeTrack(id: number, name: string, role: string, position: number): Tr
     effects: [],
     output_bus: null,
     sends: [],
+    automation: [],
+    level_curve: [],
     analyzed: false,
     created_at: "",
     updated_at: "",

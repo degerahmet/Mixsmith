@@ -19,6 +19,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audio import analysis, dsp, io, mixer, waveform
+from app.audio.automation import (
+    LevelChange,
+    dump_automation,
+    parse_automation,
+    set_level,
+)
 from app.audio.effects import Effect, dump_chain, parse_chain
 from app.audio.routing import Send, dump, parse_buses, parse_sends
 from app.audio.types import AudioError
@@ -57,6 +63,7 @@ class Upload:
     # Buses of the session, when the file takes the place of a track that is routed.
     output_bus: str | None = None
     sends: list[Send] = field(default_factory=list)
+    automation: list[LevelChange] = field(default_factory=list)
 
 
 def originals_dir(project: Project) -> Path:
@@ -221,6 +228,7 @@ def import_tracks(
                 effects=dump_chain(upload.effects),
                 output_bus=upload.output_bus,
                 sends=dump(upload.sends),
+                automation=dump_automation(upload.automation),
             )
             peaks_file = waveform_path(project, track)
             peaks_file.parent.mkdir(parents=True, exist_ok=True)
@@ -276,6 +284,8 @@ def update_track(
     """Change mixer settings. With ``expected_revision``, refuse if the session moved on."""
     if "effects" in changes:
         changes["effects"] = dump_chain(parse_chain(changes["effects"]))
+    if "automation" in changes:
+        changes["automation"] = dump_automation(parse_automation(changes["automation"]))
     if "output_bus" in changes or "sends" in changes:
         sends = parse_sends(changes.get("sends", track.sends))
         output = changes.get("output_bus", track.output_bus)
@@ -334,6 +344,32 @@ def align_tracks(
     workspace.write_metadata(project)
 
 
+def set_levels(
+    db: Session,
+    project: Project,
+    session: AudioSession,
+    track_ids: list[int],
+    change: LevelChange,
+    *,
+    expected_revision: int | None = None,
+) -> None:
+    """Set the level of one stretch of time for several tracks, in one change."""
+    by_id = {track.id: track for track in session.tracks}
+    missing = [track_id for track_id in track_ids if track_id not in by_id]
+    if missing:
+        raise LookupError(f"Track {missing[0]} is not in this session")
+    levels = {
+        track_id: dump_automation(set_level(parse_automation(by_id[track_id].automation), change))
+        for track_id in track_ids
+    }
+    sessions.bump_revision(db, session, expected_revision)
+    for track_id, automation in levels.items():
+        by_id[track_id].automation = automation
+    project.updated_at = utcnow()
+    db.commit()
+    workspace.write_metadata(project)
+
+
 def set_master(
     db: Session,
     project: Project,
@@ -352,7 +388,16 @@ def set_master(
     workspace.write_metadata(project)
 
 
-MIX_SETTING_FIELDS = ("gain_db", "pan", "mute", "solo", "effects", "output_bus", "sends")
+MIX_SETTING_FIELDS = (
+    "gain_db",
+    "pan",
+    "mute",
+    "solo",
+    "effects",
+    "output_bus",
+    "sends",
+    "automation",
+)
 
 
 def capture_mix_settings(session: AudioSession) -> dict[str, Any]:
@@ -441,6 +486,7 @@ def mix_track(project: Project, track: Track) -> mixer.MixTrack:
         key=track.stored_filename,
         output_bus=track.output_bus,
         sends=tuple(parse_sends(track.sends)),
+        automation=tuple(parse_automation(track.automation)),
     )
 
 

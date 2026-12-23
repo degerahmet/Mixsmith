@@ -70,6 +70,7 @@ class TrackFacts:
     channels: int
     output_bus: str | None = None
     sends: tuple[dict[str, Any], ...] = ()
+    automation: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,7 @@ def load_facts(db: Session, project_id: str, session_id: int | None) -> SessionF
                 channels=t.channels,
                 output_bus=t.output_bus,
                 sends=tuple(t.sends or []),
+                automation=tuple(t.automation or []),
             )
             for t in session.tracks
         ),
@@ -231,12 +233,18 @@ def chain_summary(effects: tuple[dict[str, Any], ...], short: bool = False) -> l
 
 
 def routing_summary(track: TrackFacts) -> dict[str, Any]:
-    """Where a track goes, when it is not simply the master."""
+    """Where a track goes when it is not simply the master, and its level changes over time."""
     out: dict[str, Any] = {}
     if track.output_bus is not None:
         out["output_bus"] = track.output_bus
     if track.sends:
         out["sends"] = {send["bus"]: send["level_db"] for send in track.sends}
+    if track.automation:
+        # Level on top of the fader: [from second, to second, dB]
+        out["section_levels"] = [
+            [round(c["start_seconds"], 1), round(c["end_seconds"], 1), c["gain_db"]]
+            for c in track.automation
+        ]
     return out
 
 

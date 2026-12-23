@@ -12,9 +12,12 @@ The tools of the chosen skills, at most 16, minus:
 - tools that change the mix, if the message does not ask for a change;
 - `export_audio`, unless an export is asked for;
 - effects and routing few messages need (de-esser, gate, delay, chorus, stereo width,
-  multiband, sidechain, buses, sends), unless the words point at them (`HINTED` in `tool_selection.py`) or the message is a follow-up;
+  multiband, sidechain, buses, sends, song structure, section levels), unless the words point at them (`HINTED` in `tool_selection.py`) or, for a
+  follow-up such as "do it", the exchange before it;
 - tools that cannot help now (masking with one track, removing effects when there are none, changing
   a bus when there is none).
+
+In a small context only the core tools stay, plus at most two that the message named.
 
 The model sees compact schemas. Ids and revisions are filled in for it.
 

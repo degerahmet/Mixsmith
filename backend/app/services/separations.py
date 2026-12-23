@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audio import io, separation
+from app.audio.automation import parse_automation
 from app.audio.routing import parse_sends
 from app.audio.types import AudioError
 from app.db.session import SessionLocal
@@ -229,6 +230,7 @@ def _separate(db: Session, job: Separation) -> None:
                         solo=track.solo,
                         output_bus=track.output_bus,
                         sends=parse_sends(track.sends),
+                        automation=parse_automation(track.automation),
                     )
                 )
             _begin_saving(job.id)

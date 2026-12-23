@@ -438,6 +438,23 @@
   bottom: 0.5rem;
 }
 
+.level-line {
+  position: absolute;
+  top: 0.4rem;
+  left: 0;
+  height: calc(100% - 0.8rem);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.level-line polyline {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.5;
+  opacity: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+
 .clip-label {
   position: absolute;
   top: 0.25rem;
@@ -1084,6 +1101,17 @@ span.strip-fx {
   gap: var(--space-3);
   justify-items: stretch;
   margin-bottom: var(--space-4);
+}
+
+.section-levels {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.section-levels summary {
+  color: var(--fg-muted);
+  font-size: var(--text-caption);
+  cursor: pointer;
 }
 
 .routing-empty {

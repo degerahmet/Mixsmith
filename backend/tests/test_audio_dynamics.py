@@ -232,6 +232,22 @@ def test_sidechain_follows_the_chain_of_the_source() -> None:
     assert between(out, 0.52, 0.59) == pytest.approx(between(out, 0.3, 0.48), abs=0.1)
 
 
+def test_echo_after_the_source_file_still_ducks() -> None:
+    """The kick file ends at 0.1 s and its echo comes at 0.5 s, in the render's tail."""
+    echo = DelayEffect(time_ms=500, feedback=0, wet_level=1.0)
+    files = {"kick.wav": sine(60, 0.1, amplitude=0.8), "bass.wav": sine(100, 1.5, amplitude=0.4)}
+    out = render(
+        [
+            MixTrack(path=Path("bass.wav"), effects=(DUCK,)),
+            MixTrack(path=Path("kick.wav"), key="kick", mute=True, effects=(echo,)),
+        ],
+        MasterBus(),
+        RenderOptions(sample_rate=SR, tail_seconds=1.0),
+        loader=lambda path: (files[path.name], SR),
+    )
+    assert between(out, 0.52, 0.59) - between(out, 0.3, 0.48) < -9
+
+
 def test_sidechain_without_a_source_does_nothing() -> None:
     for effect in (SidechainEffect(), SidechainEffect(source="gone")):
         out = ducked(effect=effect)

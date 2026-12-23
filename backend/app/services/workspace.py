@@ -105,6 +105,7 @@ def write_metadata(project: Project) -> None:
                         "effects": track.effects,
                         "output_bus": track.output_bus,
                         "sends": track.sends or [],
+                        "automation": track.automation or [],
                     }
                     for track in session.tracks
                 ],

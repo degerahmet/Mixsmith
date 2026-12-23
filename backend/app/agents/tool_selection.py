@@ -4,7 +4,7 @@ allow, most important first so a small context can drop from the end."""
 import re
 
 from app.agents.context import SessionFacts
-from app.agents.intents import ROUTING, STRUCTURE, IntentResult, normalize
+from app.agents.intents import AUTOMATION, ROUTING, STRUCTURE, IntentResult, normalize
 from app.agents.policies import OUTPUT_TOOLS, needs_change_request
 from app.agents.skills import SkillRegistry
 from app.agents.toolbox import BUS_TOOLS
@@ -42,7 +42,14 @@ HINTED = {
     ),
     **dict.fromkeys(BUS_TOOLS, ROUTING),
     "analyze_structure": STRUCTURE,
+    "set_section_level": re.compile(f"{STRUCTURE.pattern}|{AUTOMATION.pattern}"),
     "apply_stereo_width": re.compile(r"\bwid(?:e|er|en\w*|th)\b|\bnarrow\w*|\bstereo\b|\bmono\b"),
+}
+# Mixer controls that not every specialist skill lists, but that must be there when named.
+MIXER = {
+    "set_track_pan": re.compile(r"\bpan(?:s|ned|ning)?\b|\b(?:to|on) the (?:left|right)\b"),
+    "set_track_mute": re.compile(r"\b(?:un)?mut(?:e|es|ed|ing)\b"),
+    "set_track_solo": re.compile(r"\b(?:un)?solo(?:s|ed|ing)?\b"),
 }
 # Nothing to do with these until a session has a bus; ``create_bus`` routes tracks itself.
 NEEDS_BUS = frozenset({"update_bus", "remove_bus", "set_track_output"})
@@ -58,6 +65,16 @@ CORE = (
     "export_audio",
 )
 MAX_TOOLS = 16
+MAX_NAMED = 2
+
+
+def named_tools(message: str, intent: IntentResult, previous: str = "") -> list[str]:
+    """Tools that the words point at. ``previous`` is the exchange before this message, for a
+    follow-up such as "yes, do it", which names nothing itself."""
+    text = normalize(message)
+    if intent.follow_up:
+        text += " " + normalize(previous)
+    return [name for name, hint in {**MIXER, **HINTED}.items() if hint.search(text)]
 
 
 def select_tools(
@@ -66,20 +83,23 @@ def select_tools(
     facts: SessionFacts,
     registry: ToolRegistry,
     skills: SkillRegistry,
+    *,
+    previous: str = "",
 ) -> list[str]:
     text = normalize(message)
     chains = [t.effects for t in facts.tracks] + [bus["effects"] for bus in facts.buses]
     has_effects = bool(facts.master_effects) or any(chains)
     if any(normalize(str(bus["name"])) in text for bus in facts.buses):
         text += " bus"
+    named = named_tools(text, intent, previous)
     wanted: list[str] = []
     for skill in skills.select(intent.skills):
         wanted += skill.tools
     if not wanted:
         wanted += GENERAL
     if intent.may_change and {"mixing", "vocal_processing"} & set(intent.intents):
-        # An effect the message names is offered whichever skill was chosen.
-        wanted = [*(name for name, hint in HINTED.items() if hint.search(text)), *wanted]
+        # What the message names is offered whichever skill was chosen.
+        wanted = [*named, *wanted]
     # Changes come first when the message asks for one; a measurement first otherwise.
     if intent.may_change:
         wanted.sort(key=lambda name: name not in registry.names() or not _changes(registry, name))
@@ -106,8 +126,7 @@ def select_tools(
             continue
         if name == "detect_frequency_masking" and len(facts.tracks) < 2:
             continue
-        hint = HINTED.get(name)
-        if hint is not None and not intent.follow_up and not hint.search(text):
+        if name in HINTED and name not in named:
             continue
         if name in NEEDS_BUS and not facts.buses:
             continue
@@ -117,8 +136,11 @@ def select_tools(
     return ordered[:MAX_TOOLS]
 
 
-def core_only(names: list[str]) -> list[str]:
-    return [name for name in names if name in CORE]
+def core_only(names: list[str], named: list[str]) -> list[str]:
+    """What stays when the context is small: the core tools, and the first few that the message
+    named. Without those the request could not be done at all."""
+    extra = [name for name in names if name in named and name not in CORE][:MAX_NAMED]
+    return [name for name in names if name in CORE or name in extra]
 
 
 def _changes(registry: ToolRegistry, name: str) -> bool:

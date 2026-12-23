@@ -43,6 +43,8 @@ function track(id: number, name: string, role: string): Track {
     effects: [],
     output_bus: null,
     sends: [],
+    automation: [],
+    level_curve: [],
     analyzed: false,
     created_at: NOW,
     updated_at: NOW,

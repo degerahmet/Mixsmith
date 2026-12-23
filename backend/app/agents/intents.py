@@ -89,6 +89,11 @@ STRUCTURE = re.compile(
     r"\btempo\w*|\bbpm\b|\bkey\b|\bsections?\b|\b(?:pre-?)?chorus(?:es)?\b(?! effect)|\bverses?\b|"
     r"\bbridges?\b|\bintro\b|\boutro\b|\bdrop\b|\bstructure\b"
 )
+# A level that changes over time, or in one part of the song.
+AUTOMATION = re.compile(
+    r"\bautomat\w*|\bfade (?:in|out)\b|\b(?:from|at|until|after|between) \d+:\d\d\b|"
+    r"\b(?:from|at|until|after|between) \d+(?:\.\d+)? ?s(?:ec\w*)?\b"
+)
 ROUTE_WORDS = re.compile(r"\b(?:create|group|route|send|put|move|delete)\b")
 TO_MASTER = re.compile(r"\b(?:to|into) (?:the )?master\b")
 
@@ -179,6 +184,7 @@ TURKISH: tuple[tuple[str, str], ...] = (
     (r"\bmiks\w*", "mix"),
     (r"\bmasterla\w*", "master"),
     (r"\bkıs\w*|\bazalt\w*|\bdüşür\w*", "lower"),
+    (r"\bsustur\w*|\bsessize al\w*", "mute"),
     (r"\byükselt\w*|\bartır\w*", "raise"),
     (r"\bekle\b|\bekler misin\b", "add"),
     (r"\bkaldır\w*", "remove"),

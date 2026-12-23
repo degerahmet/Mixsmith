@@ -152,7 +152,7 @@ def test_makes_two_tracks_that_add_up_to_the_untouched_original(
     np.testing.assert_allclose(parts[0][middle], whole[middle] * 0.4, atol=1e-3)
 
 
-def test_stems_go_to_the_buses_of_the_source(
+def test_stems_keep_the_routing_and_automation_of_the_source(
     client: TestClient, project: dict[str, Any], install: Install
 ) -> None:
     install(FAKE_WORKER)
@@ -163,12 +163,15 @@ def test_stems_go_to_the_buses_of_the_source(
     )
     sends = [{"bus": echo["id"], "level_db": -12.0}]
     url = f"/api/projects/{project['id']}/tracks/{track_id}"
-    assert client.patch(url, json={"sends": sends}).status_code == 200
+    levels = [{"start_seconds": 0.2, "end_seconds": 0.6, "gain_db": -6.0, "fade_seconds": 0.05}]
+    changes = {"sends": sends, "automation": levels}
+    assert client.patch(url, json=changes).status_code == 200
 
     assert finish(client, project)["status"] == "done"
 
     for stem in tracks(client, project)[1:]:
         assert (stem["output_bus"], stem["sends"]) == (group["id"], sends)
+        assert stem["automation"] == levels
 
 
 def test_is_one_entry_in_the_version_history(

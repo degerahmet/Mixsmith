@@ -1,7 +1,7 @@
 ---
 name: gain-staging
 description: Set healthy levels and a first balance with faders and pan before any processing. Use at the start of a mix, for headroom, or when everything should be balanced.
-allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix set_track_gain set_track_pan set_track_mute update_effect remove_effect render_preview
+allowed-tools: get_session analyze_structure list_tracks get_track_details analyze_track analyze_mix set_track_gain set_section_level set_track_pan set_track_mute update_effect remove_effect render_preview
 metadata:
   title: Gain staging and rough balance
   version: "1"

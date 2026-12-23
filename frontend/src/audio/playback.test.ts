@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { Track } from "../api/types";
 import { audio } from "../test/setup";
+import { curveDb } from "./engine";
 import {
   type ComparisonSide,
   PlaybackController,
@@ -130,4 +131,17 @@ it("applies the fader and mute of a track's bus to the live mix", () => {
   expect(other).toMatchObject({ gainDb: 0, mute: false });
   const [muted] = toEngineTracks("p1", [routed], [{ ...bus, mute: true }]);
   expect(muted!.mute).toBe(true);
+});
+
+it("reads a level curve between its corners", () => {
+  const curve: [number, number][] = [
+    [0, 0],
+    [9, 0],
+    [11, -6],
+  ];
+  expect(curveDb(curve, 5)).toBe(0);
+  expect(curveDb(curve, 10)).toBe(-3);
+  expect(curveDb(curve, 99)).toBe(-6);
+  expect(curveDb([[0, 2]], 5)).toBe(2);
+  expect(curveDb([], 5)).toBe(0);
 });

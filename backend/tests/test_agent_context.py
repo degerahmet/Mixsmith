@@ -23,7 +23,7 @@ from app.agents.context_manager import (
 from app.agents.intents import IntentResult, detect
 from app.agents.memory import Summary, constraints_in, extend, preference_in
 from app.agents.skills import SKILLS_DIR, SkillError, get_skills, parse_skill
-from app.agents.tool_selection import select_tools
+from app.agents.tool_selection import core_only, named_tools, select_tools
 from app.agents.toolbox import Toolbox, compact_tool
 from app.schemas.project import ProjectSettings
 from app.tools.studio import REGISTRY
@@ -239,10 +239,33 @@ def test_rare_effects_are_offered_when_the_words_ask_for_them(facts: SessionFact
         assert tool in offered, message
         assert {"get_session", "analyze_track"} <= set(offered), message
         assert len(offered) <= 16
-    # "Yes" says nothing about the effect that was suggested, so all are offered.
-    first = detect("How would you clean up the drums?", facts)
-    yes = detect("Yes, do it", facts, previous=first.intents, previous_skills=first.skills)
-    assert "apply_gate" in select_tools("Yes, do it", yes, facts, REGISTRY, get_skills())
+
+
+def test_follow_up_gets_the_tool_that_was_talked_about(facts: SessionFacts) -> None:
+    for question, answer, tool in (
+        ("How would you add a delay to the mix?", "A quarter-note echo.", "apply_delay"),
+        ("How would you clean up the drums?", "With a gate.", "apply_gate"),
+        ("How would you make the vocals dreamier?", "With a delay.", "apply_delay"),
+    ):
+        first = detect(question, facts)
+        yes = detect("Yes, do it", facts, previous=first.intents, previous_skills=first.skills)
+        previous = f"{question}\n{answer}"
+        offered = select_tools("Yes, do it", yes, facts, REGISTRY, get_skills(), previous=previous)
+        assert tool in offered and "update_effect" in offered, (question, offered)
+        assert tool in core_only(offered, named_tools("Yes, do it", yes, previous))
+
+
+def test_mixer_controls_are_there_whatever_the_specialist(facts: SessionFacts) -> None:
+    for message, tool in (
+        ("Mute the drums", "set_track_mute"),
+        ("Solo the guitar", "set_track_solo"),
+        ("Pan the bass to the left", "set_track_pan"),
+        ("Mute the vocals", "set_track_mute"),
+        ("Davulları sustur", "set_track_mute"),
+    ):
+        offered = tools_for(message, facts)
+        assert tool in offered, (message, offered)
+        assert tool in core_only(offered, named_tools(message, detect(message, facts)))
 
 
 def test_bus_tools_follow_the_words_and_the_session(facts: SessionFacts) -> None:
@@ -266,6 +289,14 @@ def test_structure_tool_follows_the_words(facts: SessionFacts) -> None:
         assert "analyze_structure" in tools_for(message, facts), message
     for message in ("Make the vocals warmer", "Add a chorus effect to the guitar"):
         assert "analyze_structure" not in tools_for(message, facts), message
+    for message in (
+        "Make the chorus louder",
+        "Turn the vocal down from 1:10 to 1:20",
+        "Nakaratta vokali yükselt",
+    ):
+        assert "set_section_level" in tools_for(message, facts), message
+    for message in ("What key is this song in?", "Make the vocals warmer"):
+        assert "set_section_level" not in tools_for(message, facts), message
     song = {"estimated_tempo_bpm": 96.0, "estimated_key": "A minor", "sections": {"A": [0, 10]}}
     named = replace(facts, song=song)
     assert project_state(context_input(named, "Hi"), 0)["song"] == song

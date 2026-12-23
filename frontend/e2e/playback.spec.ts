@@ -67,17 +67,17 @@ test("switching A and B is gapless, in sync, and plays the chosen version", asyn
   const edge = Math.round(rate * 0.3);
   const first = samples.slice(0, edge);
   const last = samples.slice(-edge);
-  const levels = blockLevels(samples, 512);
-  const quietest = levels.indexOf(Math.min(...levels));
   expect(toneLevel(first, rate, BASS)).toBeGreaterThan(0.05);
   expect(toneLevel(last, rate, BASS)).toBeGreaterThan(0.05);
   // Somewhere in the middle the bass is gone, but the vocal never stops.
-  const middle = samples.slice(quietest * 512, quietest * 512 + 4096);
-  expect(toneLevel(middle, rate, BASS)).toBeLessThan(0.02);
   const vocal = toneLevel(first, rate, VOCAL);
+  let leastBass = Infinity;
   for (let i = 0; i + 4096 <= samples.length; i += 2048) {
-    expect(toneLevel(samples.slice(i, i + 4096), rate, VOCAL)).toBeGreaterThan(vocal * 0.85);
+    const block = samples.slice(i, i + 4096);
+    expect(toneLevel(block, rate, VOCAL)).toBeGreaterThan(vocal * 0.85);
+    leastBass = Math.min(leastBass, toneLevel(block, rate, BASS));
   }
+  expect(leastBass).toBeLessThan(0.02);
   expect(largestStep(samples)).toBeLessThan(slope(VOCAL, vocal, rate) * 1.6);
 });
 
@@ -135,4 +135,56 @@ test("playback goes on across pages, panels, and Agent Only", async ({ page, req
   const levels = blockLevels(samples, 2048);
   expect(Math.min(...levels)).toBeGreaterThan(Math.max(...levels) * 0.5);
   await expect(page.locator(".global-transport")).toHaveAttribute("data-playing", "true");
+});
+
+test("a level per section is set in the studio and heard without a click", async ({
+  page,
+  request,
+}) => {
+  const project = await createProject(request, "Automation test", [{ name: "tone", hz: 400 }], 12);
+  const base = `/api/projects/${project.id}`;
+  await request.put(`${base}/sessions/${project.sessionId}/sections`, {
+    data: {
+      sections: [
+        { name: "Verse", start_seconds: 0, end_seconds: 3 },
+        { name: "Chorus", start_seconds: 3, end_seconds: 12 },
+      ],
+    },
+  });
+  await recordOutput(page);
+  await page.goto(`/studio/${project.id}`);
+  await page.getByRole("tab", { name: "Effects" }).click();
+  await page.getByText("Level by section").click();
+  const level = page.getByRole("slider", { name: "Level in Chorus" });
+  await level.focus();
+  await level.press("Home");
+  const saved = async () => {
+    const track = await request.get(`${base}/tracks/${project.tracks[0]!.id}`);
+    return ((await track.json()) as { automation: object[] }).automation;
+  };
+  await expect
+    .poll(saved)
+    .toMatchObject([{ start_seconds: 3, end_seconds: 12, gain_db: -24, fade_seconds: 0.05 }]);
+  await expect(page.locator(".level-line")).toBeAttached();
+
+  await page.locator(".gt-play").click();
+  await page.waitForTimeout(1200);
+  await startRecording(page);
+  await page.waitForTimeout(3200);
+  const { samples, rate } = await stopRecording(page);
+  const levels = blockLevels(samples, 2048);
+  const drop = 20 * Math.log10(levels.at(-3)! / levels[2]!);
+  expect(drop).toBeGreaterThan(-24.5);
+  expect(drop).toBeLessThan(-23.5);
+  expect(largestStep(samples)).toBeLessThan(slope(400, levels[2]! * Math.SQRT2, rate) * 1.1);
+
+  // An edit is heard at once, in the pass that already plays.
+  await level.press("End");
+  await page.waitForTimeout(400);
+  await startRecording(page);
+  await page.waitForTimeout(500);
+  const louder = await stopRecording(page);
+  const raised = 20 * Math.log10(blockLevels(louder.samples, 2048)[2]! / levels[2]!);
+  expect(raised).toBeGreaterThan(11.5);
+  await page.locator(".gt-play").click();
 });

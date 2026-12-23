@@ -193,6 +193,14 @@ def compact_result(tool: str, data: dict[str, Any]) -> tuple[dict[str, Any], str
             f"{', muted' if track.get('mute') else ''}{', soloed' if track.get('solo') else ''}"
         )
         return compact, text
+    if tool == "set_section_level":
+        ids = [track["id"] for track in data.get("tracks", [])]
+        kept = ("revision", "start_seconds", "end_seconds", "gain_db")
+        compact = {**{k: data.get(k) for k in kept}, "track_ids": ids}
+        return compact, (
+            f"{len(ids)} track(s) {data.get('gain_db'):+g} dB from "
+            f"{data.get('start_seconds'):.1f} to {data.get('end_seconds'):.1f} s"
+        )
     if "bus" in data and "track_ids" in data:
         bus = data["bus"]
         compact = {

@@ -144,6 +144,31 @@ function SectionMarkers({ sections, zoom }: { sections: NamedSection[]; zoom: nu
   );
 }
 
+/** Range of the level line across a lane, in dB. */
+const CURVE_TOP = 12;
+const CURVE_BOTTOM = -24;
+
+/** The track's level over time as a line across its lane. The section levels are the control. */
+function LevelLine({ track, zoom }: { track: Track; zoom: number }) {
+  if (track.level_curve.length === 0) return null;
+  const end = track.start_offset_seconds + track.duration_seconds;
+  const y = (db: number) =>
+    ((CURVE_TOP - Math.max(CURVE_BOTTOM, db)) / (CURVE_TOP - CURVE_BOTTOM)) * 100;
+  const corners = track.level_curve.map(([seconds, db]) => `${seconds},${y(db)}`);
+  const last = track.level_curve.at(-1)!;
+  return (
+    <svg
+      className="level-line"
+      style={{ width: end * zoom }}
+      viewBox={`0 0 ${end} 100`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <polyline points={[...corners, `${end},${y(last[1])}`].join(" ")} />
+    </svg>
+  );
+}
+
 interface LaneProps {
   projectId: string;
   track: Track;
@@ -346,6 +371,7 @@ function Lane({
             />
           )}
         </div>
+        <LevelLine track={track} zoom={zoom} />
       </div>
     </div>
   );

@@ -232,10 +232,23 @@ export interface Track {
   /** The bus the track goes through, or null for the master. */
   output_bus: string | null;
   sends: Send[];
+  automation: LevelChange[];
+  /** The same as [seconds, dB] corners with straight lines between them. */
+  level_curve: LevelCurve;
   analyzed: boolean;
   created_at: string;
   updated_at: string;
 }
+
+/** One stretch of the timeline where a track is louder or softer, on top of its fader. */
+export interface LevelChange {
+  start_seconds: number;
+  end_seconds: number;
+  gain_db: number;
+  fade_seconds: number;
+}
+
+export type LevelCurve = [seconds: number, db: number][];
 
 /** A copy of a track, after its fader and pan, sent to a bus. */
 export interface Send {
@@ -298,6 +311,7 @@ export interface TrackUpdate {
   effects?: (Effect | EffectInput)[];
   output_bus?: string | null;
   sends?: Send[];
+  automation?: LevelChange[];
 }
 
 export interface MasterBus {
