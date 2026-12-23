@@ -557,9 +557,15 @@ class _Run:
         self.log.emit("state.changed", {"state": self.state})
         with self.rt.session_factory() as db:
             facts = load_facts(db, self.project_id, self.session_id)
-            previous = self.previous_intents(db)
+            previous, skills = self.previous_request(db)
         self.update(base_revision=facts.revision)
-        intent = detect(self.content, facts, selected_track_ids=self.selected, previous=previous)
+        intent = detect(
+            self.content,
+            facts,
+            selected_track_ids=self.selected,
+            previous=previous,
+            previous_skills=skills,
+        )
         chosen = self.rt.skills.select(intent.skills)
         self.update(intents=list(intent.intents), skills=intent.skills)
         self.log.emit(
@@ -578,14 +584,18 @@ class _Run:
             return
         self.work(facts, intent)
 
-    def previous_intents(self, db: Session) -> list[Intent]:
+    def previous_request(self, db: Session) -> tuple[list[Intent], list[str]]:
+        """What the last message was about, and the skills it used that still exist."""
         last = db.scalars(
             select(AgentRun)
             .where(AgentRun.conversation_id == self.conversation_id, AgentRun.id != self.run_id)
             .order_by(AgentRun.created_at.desc())
             .limit(1)
         ).first()
-        return cast(list[Intent], list(last.intents)) if last is not None else []
+        if last is None:
+            return [], []
+        known = set(self.rt.skills.names())
+        return cast(list[Intent], list(last.intents)), [s for s in last.skills if s in known]
 
     def propose_preference(self) -> None:
         text = preference_in(self.content)

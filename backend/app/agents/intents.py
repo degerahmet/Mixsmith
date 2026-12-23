@@ -59,7 +59,7 @@ INSPECT = re.compile(
 # "Can you make it louder?" is a request; "Should I make it louder?" is a question.
 REQUEST = re.compile(r"\b(?:can|could|would|will) you\b|\bplease\b|\bi(?:'d| would) like you to\b")
 ADVICE = re.compile(
-    r"\b(should i|how (?:do|can|should|would) i|what would you|suggest\w*|recommend\w*|"
+    r"\b(should i|how (?:do|can|should|would) i|(?:what|how) would you|suggest\w*|recommend\w*|"
     r"any (?:tips|ideas|advice)|advice|explain)\b"
 )
 NO_CHANGES = re.compile(
@@ -81,11 +81,77 @@ CHANGE_WORDS = re.compile(
 
 MIX_NOUN = re.compile(r"\b(?:the|my|this|a|final|current) (?:mix|master)\b")
 
+# Skills for one kind of source or goal. One or two of them replace the general mixing skill
+# (or, for backing vocals, the lead vocal skill), so the prompt does not grow.
+SPECIALISTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "gain-staging",
+        re.compile(
+            r"\bgain[- ]?stag\w*|\b(?:rough|static|first|initial) (?:mix|balance)\b|\bheadroom\b|"
+            r"\bbalance (?:everything|(?:all|the|my) (?:of |the |my )?(?:mix|tracks|stems|levels|"
+            r"session|song))\b"
+        ),
+    ),
+    (
+        "drum-processing",
+        re.compile(
+            r"\b(?:drums?|kicks?|snares?|toms?|hi-?hats?|cymbals?|overheads?|percussion|"
+            r"transients?)\b"
+        ),
+    ),
+    ("low-end", re.compile(r"\b(?:bass|sub|808s?|low[- ]?end|rumble|boom(?:y|ing))\b")),
+    ("guitar-processing", re.compile(r"\b(?:guitars?|gtrs?)\b")),
+    ("keys-synths", re.compile(r"\b(?:keys|keyboards?|pianos?|synths?|pads?|organs?|rhodes)\b")),
+    (
+        "stereo-depth",
+        re.compile(
+            r"\b(?:stereo|wide|wider|widen\w*|width|narrow\w*|depth|panning|spacious|"
+            r"(?:more|some) space|mono compatib\w*)\b"
+        ),
+    ),
+)
+MAX_SPECIALISTS = 2
+BACKING_VOCALS = re.compile(
+    r"\b(?:backing|background|bg) (?:vocals?|vox|voices?)\b|\bbgvs?\b|\bharmon(?:y|ies)\b|"
+    r"\bad-?libs?\b|\bchoirs?\b"
+)
+LEAD_VOCAL = re.compile(r"\b(?:lead|main)\b")
+ARRANGEMENT = re.compile(
+    r"\barrange\w*|\bclash\w*|\bmask(?:ing|ed|s)?\b|\bcrowded\b|\bclutter\w*|"
+    r"\bfrequency conflicts?\b|\btoo busy\b|\bcompet(?:e|es|ing)\b"
+)
+# Where a file goes. Only counts next to an export or a readiness check: "master this for
+# streaming" is mastering.
+DESTINATION = re.compile(
+    r"\b(?:streaming|spotify|apple music|youtube|tidal|soundcloud|tiktok|instagram|clubs?|djs?|"
+    r"video|film|broadcast|radio|podcast|distribut\w*|release)\b"
+)
+DELIVERY = re.compile(r"\bdeliver(?:y|able|ables)?\b")
+TEACH = re.compile(
+    r"\bteach\w*|\btutor\w*|\blearn(?:ing)?\b|\bstep[- ]by[- ]step\b|"
+    r"\bexplain (?:what you|each|every|as you|your)\b|\bwalk me through\b"
+)
+
 # Turkish stems and the English words they stand for in the rules above.
 TURKISH: tuple[tuple[str, str], ...] = (
+    (r"\b(?:arka|geri) vokal\w*|\bvokal armoni\w*", "backing vocals"),
     (r"\bvokal\w*", "vocal"),
     (r"\bdavul\w*", "drums"),
     (r"\bgitar\w*", "guitar"),
+    (r"\btrampet\w*", "snare"),
+    # "bas" alone can also mean "press", so only with a noun ending or next to "kick".
+    (r"\bbas(?:ı|ın|ları|lar|ların|ta|taki)\b|\bbas gitar\w*|\bkick\W{1,3}bas\b", "bass"),
+    (r"\bklavye\w*", "keys"),
+    (r"\bpiyano\w*", "piano"),
+    (r"\bgenişlet\w*|\bdaha geniş\b", "widen"),
+    (r"\bderinlik\w*|\bderinliğ\w*", "depth"),
+    (r"\bkaba (?:denge|miks|mix)\w*", "rough balance"),
+    (r"\bçakış\w*", "clash"),
+    (r"\baranjman\w*", "arrangement"),
+    (r"\bhazır m[ıi]\b", "ready for"),
+    (r"\bkulüp\w*|\bkulüb\w*", "club"),
+    (r"\bteslim\w*", "delivery"),
+    (r"\böğret\w*|\böğren\w*|\badım adım\b", "teach"),
     (r"\bmiks\w*", "mix"),
     (r"\bmasterla\w*", "master"),
     (r"\bkıs\w*|\bazalt\w*|\bdüşür\w*", "lower"),
@@ -144,6 +210,42 @@ def normalize(text: str) -> str:
     return " ".join([base, *hints])
 
 
+def _choose_skills(text: str, found: list[Intent], *, may_change: bool) -> list[str]:
+    """The skills for the intents found, with specialists in place of general ones."""
+    skills: list[str] = []
+    for intent in found:
+        skills += [name for name in SKILLS_FOR[intent] if name not in skills]
+
+    def swap(old: str, new: list[str]) -> None:
+        at = skills.index(old)
+        skills[at : at + 1] = [name for name in new if name not in skills]
+
+    if "mixing-engineer" in skills:
+        special = [name for name, pattern in SPECIALISTS if pattern.search(text)]
+        if "gain-staging" in special:
+            special = ["gain-staging"]
+        # Three kinds of source at once is a mix, not a specialty.
+        if 0 < len(special) <= MAX_SPECIALISTS:
+            swap("mixing-engineer", special)
+    elif SPECIALISTS[0][1].search(text):
+        skills.append("gain-staging")
+    if "vocal-processing" in skills and BACKING_VOCALS.search(text):
+        lead = ["vocal-processing"] if LEAD_VOCAL.search(text) else []
+        at = skills.index("vocal-processing")
+        skills[at : at + 1] = [*lead, "backing-vocals"]
+    if ARRANGEMENT.search(text):
+        skills.append("arrangement-analysis")
+    checking = "export" in found or "quality_review" in found
+    if DELIVERY.search(text) or (checking and DESTINATION.search(text)):
+        # First, so its tools survive the tool limit. It covers the general checks too.
+        skills = ["delivery-check", *(s for s in skills if s != "audio-quality-control")]
+    if may_change and "audio-quality-control" not in skills:
+        skills.append("audio-quality-control")
+    if TEACH.search(text):
+        skills.append("teaching")
+    return skills
+
+
 def _ambiguous(text: str, facts: SessionFacts) -> list[int]:
     if re.search(r"\b(all|every|both|each)\b", text):
         return []
@@ -165,9 +267,10 @@ def detect(
     *,
     selected_track_ids: list[int] | None = None,
     previous: list[Intent] | None = None,
+    previous_skills: list[str] | None = None,
 ) -> IntentResult:
     """Classify one message. ``previous`` is what the last message of the conversation
-    was about, so "yes, do it" continues it."""
+    was about, and ``previous_skills`` the skills it used, so "yes, do it" continues it."""
     text = normalize(message)
     reasons: list[str] = []
     found: list[Intent] = []
@@ -213,7 +316,8 @@ def detect(
         found.append("audio_analysis")
     if not found and INSPECT.search(text) and (question or MEASURE.search(text)):
         found.append("project_inspection")
-    if not found and wants_change and (mentioned or INSPECT.search(text) or "it" in words(text)):
+    named = mentioned or INSPECT.search(text) or any(p.search(text) for _, p in SPECIALISTS)
+    if not found and wants_change and (named or "it" in words(text)):
         found.append("mixing")
     if follow_up and previous:
         carried = [i for i in previous if i not in found and i != "general_conversation"]
@@ -221,16 +325,21 @@ def detect(
             found = [*carried, *found]
             reasons.append("continues the previous request")
         wants_change = True
+    if not found and DELIVERY.search(text):
+        found.append("quality_review")
+    if not found and (ARRANGEMENT.search(text) or SPECIALISTS[0][1].search(text)):
+        found.append("audio_analysis")
     if not found:
         found.append("general_conversation")
 
     may_change = wants_change and any(i in MUTATING for i in found)
     may_export = "export" in found and (not question or bool(REQUEST.search(text)))
-    skills: list[str] = []
-    for intent in found:
-        skills += [name for name in SKILLS_FOR[intent] if name not in skills]
-    if may_change and "audio-quality-control" not in skills:
-        skills.append("audio-quality-control")
+    skills = _choose_skills(text, found, may_change=may_change)
+    if follow_up and previous_skills and not any(p.search(text) for _, p in SPECIALISTS):
+        # "Yes, do it" keeps the guidance the request started with.
+        skills = [*previous_skills, *(name for name in skills if name not in previous_skills)]
+        if any(name in previous_skills for name, _ in SPECIALISTS):
+            skills = [name for name in skills if name != "mixing-engineer"]
 
     ambiguous: list[int] = []
     if may_change and not selected_track_ids and "mastering" not in found:
