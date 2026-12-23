@@ -83,17 +83,3 @@ jobs:
       - name: Log of the app
         if: always()
         run: cat "$RUNNER_TEMP/data/logs/mixsmith.log"
-      # Temporary, removed before merging: an encrypted copy that only the owner's thread can open.
-      - name: Encrypt the package
-        run: |
-          mkdir sealed && openssl rand -hex 32 > pass.txt
-          openssl enc -aes-256-cbc -pbkdf2 -md sha256 -in "$(ls dist/desktop/*)" -out sealed/package.enc -pass file:pass.txt
-          openssl pkeyutl -encrypt -pubin -inkey desktop/handover.pub -in pass.txt -out sealed/pass.enc
-          ls dist/desktop > sealed/name.txt
-          rm pass.txt
-      - uses: actions/upload-artifact@v6
-        with:
-          name: sealed-${{ runner.os }}
-          path: sealed
-          retention-days: 1
-          compression-level: 0
