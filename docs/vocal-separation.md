@@ -21,7 +21,7 @@ The steps are in the [README](../README.md#vocal-separation-with-docker). `WITH_
 the environment into the backend image, with a Python of its own and PyTorch for the processor
 only (about 1.6 GB, from `separator/requirements-docker.lock`). `python -m separator.download_model`
 puts the model in the data folder. In a container with two processor cores, 16 seconds of audio
-took one minute, and the container used 3 GB at its peak.
+took up to one minute, and the container used 3 to 3.6 GB at its peak.
 
 ## Use
 

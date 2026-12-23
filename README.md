@@ -54,7 +54,7 @@ Splitting a song into vocals and instrumental is optional, so the normal image l
 
 3. In the studio, select a track and press the microphone button.
 
-Give Docker at least 4 GB of memory, and more for long songs (Docker Desktop: **Settings → Resources**). Containers use the processor only, so a whole song takes many minutes. On an Apple Silicon Mac, the [install without Docker](docs/vocal-separation.md#install) can use the graphics chip.
+Give Docker at least 6 GB of memory (Docker Desktop: **Settings → Resources**): a 16-second test already used up to 3.6 GB, and long songs need more. Containers use the processor only, so a whole song takes many minutes. On an Apple Silicon Mac, the [install without Docker](docs/vocal-separation.md#install) can use the graphics chip.
 
 For the production stack, use `docker compose -f docker-compose.prod.yml` in both steps. Its model is kept in the data volume. To remove vocal separation, set `WITH_VOCALS=false`, rebuild, and delete `models/separation` in the data folder.
 
