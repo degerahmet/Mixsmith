@@ -151,9 +151,10 @@ def keep_data_outside() -> None:
     if settings.exists() or (BACKEND / "data" / "mixsmith.db").exists():
         return
     folder = (Path.home() / "Mixsmith Projects").as_posix()
+    quoted = folder.replace("\\", "\\\\").replace("'", "\\'")  # As python-dotenv reads it.
     settings.write_text(
         "# Projects, settings, and the vocal model. See .env.example for more.\n"
-        f"DATA_DIR='{folder}'\n",
+        f"DATA_DIR='{quoted}'\n",
         encoding="utf-8",
     )
     say(f"Your projects will be kept in {folder}")
