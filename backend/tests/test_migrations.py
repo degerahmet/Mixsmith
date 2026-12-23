@@ -129,5 +129,9 @@ def test_codex_thread_totals_become_the_tokens_of_each_run(tmp_path: Path, alemb
     assert json.loads(usage[0][0]) == {"input_tokens": 1700, "output_tokens": 30}
     assert usage[1] == (None,)
 
+    # Downgrading restores the totals, so upgrading again gives the same numbers.
     alembic("downgrade", "cb6f2fc959b0")
-    assert rows(tmp_path, "SELECT count(*) FROM agent_runs") == [(7,)]
+    assert rows(tmp_path, counts) == [(read, written) for *_, read, written in runs]
+    alembic("upgrade", "head")
+    assert rows(tmp_path, counts) == own
+    assert rows(tmp_path, "SELECT session_usage FROM agent_conversations ORDER BY id") == usage
