@@ -45,6 +45,7 @@ def support() -> SeparationSupport:
         available=problem is None,
         problem=problem,
         setup_command=separation.setup_command(),
+        downloading=problem is not None and separation.downloading(),
         model=model.name,
         model_license=model.license,
         model_source=model.source,

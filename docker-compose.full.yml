@@ -1,0 +1,64 @@
+# The full Mixsmith for people who just want to use it, with vocal separation:
+#
+#   docker compose -f docker-compose.full.yml up -d --build
+#
+# Then open http://localhost:8080. It needs no .env file. The README explains every step.
+# Projects, settings, and the vocal model live in the mixsmith_data volume.
+name: mixsmith-full
+
+services:
+  backend:
+    image: mixsmith-full-backend
+    build:
+      context: ./backend
+      args:
+        WITH_VOCALS: "true"
+    restart: unless-stopped
+    environment: &backend-environment
+      ENVIRONMENT: production
+      # Nobody has to make up a secret: a random one is created here once.
+      SECRET_KEY_FILE: /app/data/secret_key
+      COMPOSE_COMMAND: docker compose -f docker-compose.full.yml
+      CORS_ORIGINS: http://localhost:8080
+      # Ollama is optional and runs on your machine, outside the container.
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    extra_hosts:
+      # Docker Desktop defines this name itself; Linux needs it.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - mixsmith_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # Fetches the vocal separation model once, checks it, and ends. The studio does not wait.
+  vocal-model:
+    image: mixsmith-full-backend
+    # Only the backend service builds this image.
+    pull_policy: never
+    restart: on-failure:5
+    environment: *backend-environment
+    command: python -m separator.download_model
+    volumes:
+      - mixsmith_data:/app/data
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      target: prod
+    restart: unless-stopped
+    ports:
+      # Bound to this machine only: the studio is not meant to be reachable from the network.
+      - "127.0.0.1:8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mixsmith_data:

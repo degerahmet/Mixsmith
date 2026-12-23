@@ -94,3 +94,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker compose -f docker-compose.prod.yml build
+      - run: docker compose -f docker-compose.full.yml config --quiet

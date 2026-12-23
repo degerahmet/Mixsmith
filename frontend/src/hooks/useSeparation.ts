@@ -18,6 +18,8 @@ export function useSeparationSupport(enabled: boolean) {
     queryFn: ({ signal }) => getSeparationSupport(signal),
     enabled,
     staleTime: 0,
+    // Wait for a model that the setup is still downloading.
+    refetchInterval: (query) => (query.state.data?.downloading ? 3000 : false),
   });
 }
 

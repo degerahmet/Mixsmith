@@ -24,6 +24,14 @@ import { useToast } from "../ui/useToast";
 
 function NotInstalled({ support }: { support: SeparationSupport }) {
   const megabytes = Math.round(support.download_bytes / 1e6);
+  if (support.downloading) {
+    return (
+      <p>
+        {support.problem} ({megabytes} MB). This happens once. You can keep working, and this window
+        changes by itself when it is ready.
+      </p>
+    );
+  }
   return (
     <>
       <p>
