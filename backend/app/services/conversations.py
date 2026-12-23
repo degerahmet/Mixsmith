@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.agents.base import AgentError, ProviderId
 from app.agents.config import load_config
 from app.agents.memory import Summary
+from app.core.process import is_running
 from app.db.types import utcnow
 from app.models import (
     AgentConversation,
@@ -329,12 +330,7 @@ def recover_interrupted(db: Session, is_active: Any) -> int:
     count = 0
     for run in db.scalars(select(AgentRun).where(AgentRun.state.in_(ACTIVE_STATES))).all():
         if run.worker_pid is not None and run.worker_pid != os.getpid():
-            try:
-                os.kill(run.worker_pid, 0)
-                continue
-            except ProcessLookupError:
-                pass
-            except PermissionError:
+            if is_running(run.worker_pid):
                 continue
         elif is_active(run.id):
             continue

@@ -43,6 +43,7 @@ from app.audio.mastering import (
 )
 from app.audio.premaster import PremasterReport
 from app.audio.types import AudioBuffer, AudioError, to_db
+from app.core.process import is_running
 from app.db.session import SessionLocal
 from app.db.types import utcnow
 from app.models import (
@@ -164,13 +165,7 @@ def _gone(row: MasteringSession | MasteringCandidate | MasteringExport) -> bool:
     if row.worker_pid == os.getpid():
         # Same process id: only work from before this process started is lost.
         return row.created_at < _STARTED
-    try:
-        os.kill(row.worker_pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
-    return False
+    return not is_running(row.worker_pid)
 
 
 def refresh(db: Session, item: MasteringSession) -> MasteringSession:
