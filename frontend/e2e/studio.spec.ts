@@ -194,7 +194,10 @@ test("every effect in the menu is saved with the engine's own defaults", async (
   expect(byType(effects)).toEqual(byType(defaults));
 });
 
-test("a bus groups tracks, takes a send, and lets go of both when removed", async ({ page, request }) => {
+test("a bus groups tracks, takes a send, and lets go of both when removed", async ({
+  page,
+  request,
+}) => {
   const project = await createProject(
     request,
     "Bus test",
