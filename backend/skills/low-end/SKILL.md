@@ -1,7 +1,7 @@
 ---
 name: low-end
 description: Control bass, sub, and the relation between kick and bass below about 250 Hz. Use when the user talks about bass, sub, 808, rumble, boom, or low end.
-allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_gain apply_eq apply_compression apply_highpass apply_saturation update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_gain apply_eq apply_compression apply_highpass apply_saturation apply_gate update_effect remove_effect render_preview
 metadata:
   title: Bass and low end
   version: "1"

@@ -1,7 +1,7 @@
 ---
 name: mixing-engineer
 description: Balance and shape tracks with faders, pan, EQ, compression, filters, saturation, and reverb. Use for requests to change how tracks sit together. Not for the master bus or loudness targets.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan set_track_mute set_track_solo apply_eq apply_compression apply_highpass apply_lowpass apply_reverb apply_saturation update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan set_track_mute set_track_solo apply_eq apply_compression apply_highpass apply_lowpass apply_reverb apply_saturation apply_deesser apply_gate apply_delay apply_chorus apply_stereo_width update_effect remove_effect render_preview
 metadata:
   title: Mixing
   version: "1"

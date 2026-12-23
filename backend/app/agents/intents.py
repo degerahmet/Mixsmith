@@ -76,7 +76,7 @@ CHANGE_WORDS = re.compile(
     r"\b(make|set|raise|lower|increase|decrease|boost|cut|add|apply|remove|pan|mute|unmute|solo|"
     r"unsolo|compress|eq|limit|normali[sz]e|fix|reduce|turn|bring|tame|soften|tighten|widen|"
     r"brighten|warm|clean|balance|mix|master|give|push|pull|bypass|enable|disable|resolve|"
-    r"improve|change|adjust|dial|filter|high-?pass|low-?pass)\b"
+    r"improve|change|adjust|dial|filter|high-?pass|low-?pass|gate|de-?ess|thicken)\b"
 )
 
 MIX_NOUN = re.compile(r"\b(?:the|my|this|a|final|current) (?:mix|master)\b")
@@ -151,6 +151,8 @@ TURKISH: tuple[tuple[str, str], ...] = (
     (r"\bhazır m[ıi]\b", "ready for"),
     (r"\bkulüp\w*|\bkulüb\w*", "club"),
     (r"\bteslim\w*", "delivery"),
+    (r"\btıslama\w*|\bs harf\w*|\bs ses\w*", "sibilance"),
+    (r"\byankı\w*|\beko\w*", "echo"),
     (r"\böğret\w*|\böğren\w*|\badım adım\b", "teach"),
     (r"\bmiks\w*", "mix"),
     (r"\bmasterla\w*", "master"),
@@ -196,6 +198,8 @@ class IntentResult:
     may_export: bool
     # Tracks the message names, by id.
     mentioned_track_ids: list[int] = field(default_factory=list)
+    # A short reply to the message before it ("yes, do it"): its words say little.
+    follow_up: bool = False
     # Several tracks fit a word that means one: ask before changing anything.
     ambiguous_track_ids: list[int] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
@@ -349,6 +353,7 @@ def detect(
         skills=skills,
         may_change=may_change,
         may_export=may_export,
+        follow_up=follow_up and bool(previous),
         mentioned_track_ids=[track.id for track in mentioned],
         ambiguous_track_ids=ambiguous,
         reasons=reasons or [f"matched {', '.join(found)}"],

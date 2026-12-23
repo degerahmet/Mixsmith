@@ -378,6 +378,15 @@ export function EffectCard({
                       />
                     </div>
                   )}
+                  {effect.type === "delay" && (
+                    <Switch
+                      label="Ping-pong"
+                      description="Echoes alternate between left and right"
+                      checked={effect.ping_pong}
+                      disabled={disabled}
+                      onCheckedChange={(ping_pong) => onCommit({ ...effect, ping_pong })}
+                    />
+                  )}
                   {effect.type === "limiter" && (
                     <Switch
                       label="True peak"

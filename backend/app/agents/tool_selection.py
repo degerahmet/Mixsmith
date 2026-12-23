@@ -15,6 +15,20 @@ GENERAL = ("get_session", "get_track_details", "list_tracks", "analyze_track", "
 # Never worth their size to an assistant that is already scoped to one project.
 NEVER = frozenset({"list_projects"})
 ASKS_FOR_RENDER = re.compile(r"\b(?:render|preview|bounce)\w*\b")
+# Effects that few messages need. They are offered when the words point at them, so the
+# common tools fit the limit and a small model has less to choose from.
+HINTED = {
+    "apply_deesser": re.compile(r"\bde-?ess\w*|\bsibilan\w*|\bharsh\w*|\bess(?:es|y)?\b"),
+    "apply_gate": re.compile(
+        r"\bgat(?:e|ed|ing)\b|\bbleed\w*|\bspill\b|\bnois[ey]\w*|\bhum\b|\bhiss\w*|\bclean\w*|"
+        r"\btight\w*|\bring(?:s|ing)?\b"
+    ),
+    "apply_delay": re.compile(r"\bdelay\w*|\becho\w*|\bspace\w*|\bdepth\b|\bslap-?back\b"),
+    "apply_chorus": re.compile(
+        r"\bchorus (?:effect|on|to)\b|\b(?:a|some|add) chorus\b|\bthick\w*|\blush\w*|\bshimmer\w*"
+    ),
+    "apply_stereo_width": re.compile(r"\bwid(?:e|er|en\w*|th)\b|\bnarrow\w*|\bstereo\b|\bmono\b"),
+}
 # Kept when the context is so small that most tools must go.
 CORE = (
     "get_session",
@@ -43,6 +57,9 @@ def select_tools(
         wanted += skill.tools
     if not wanted:
         wanted += GENERAL
+    if intent.may_change and {"mixing", "vocal_processing"} & set(intent.intents):
+        # An effect the message names is offered whichever skill was chosen.
+        wanted = [*(name for name, hint in HINTED.items() if hint.search(text)), *wanted]
     # Changes come first when the message asks for one; a measurement first otherwise.
     if intent.may_change:
         wanted.sort(key=lambda name: name not in registry.names() or not _changes(registry, name))
@@ -50,7 +67,9 @@ def select_tools(
         # Exports lead, or the tool limit could cut the one the user asked for.
         wanted = ["export_audio", *(n for n in wanted if n in OUTPUT_TOOLS), *wanted]
     ordered: list[str] = []
-    for name in [*READ_BASICS, *wanted]:
+    # Measuring comes before changing, so the limit never cuts it.
+    measure = [name for name in ("analyze_track", "analyze_mix") if name in wanted]
+    for name in [*READ_BASICS, *measure, *wanted]:
         if name in ordered or name in NEVER or name not in registry.names():
             continue
         # A new master is a preview: it changes no settings, so asking for a render is enough.
@@ -64,6 +83,9 @@ def select_tools(
         if name == "analyze_reference" and not facts.references:
             continue
         if name == "detect_frequency_masking" and len(facts.tracks) < 2:
+            continue
+        hint = HINTED.get(name)
+        if hint is not None and not intent.follow_up and not hint.search(text):
             continue
         if name == "remove_effect" and not has_effects:
             continue

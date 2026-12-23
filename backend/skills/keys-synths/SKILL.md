@@ -1,7 +1,7 @@
 ---
 name: keys-synths
 description: Shape piano, organ, pads, and synths: width, density, harshness, and space next to vocals and guitars. Use when the user talks about keys, piano, pads, or synths.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_eq apply_highpass apply_lowpass apply_compression apply_reverb apply_saturation update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_eq apply_highpass apply_lowpass apply_compression apply_reverb apply_saturation apply_delay apply_chorus apply_stereo_width update_effect remove_effect render_preview
 metadata:
   title: Keys and synths
   version: "1"
@@ -40,6 +40,7 @@ Which tracks are keys or synths, their chains and channel counts, and what they 
 - High-pass for pads: 100 to 250 Hz, only if a bass part covers the lows.
 - EQ: 1 to 4 dB per band.
 - Piano compression: ratio 1.5 to 3, 1 to 3 dB of gain reduction.
+- Delay: wet 0.1 to 0.3. Chorus: mix 0.2 to 0.5. Only when the user wants the effect.
 - Reverb wet level: 0.05 to 0.2.
 
 ## Common mistakes

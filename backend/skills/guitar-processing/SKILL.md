@@ -1,7 +1,7 @@
 ---
 name: guitar-processing
 description: Shape electric and acoustic guitars: mud, fizz, body, doubles, and space next to vocals. Use when the user talks about guitars.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_eq apply_highpass apply_lowpass apply_compression apply_reverb apply_saturation update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_eq apply_highpass apply_lowpass apply_compression apply_reverb apply_saturation apply_gate apply_delay apply_chorus apply_stereo_width update_effect remove_effect render_preview
 metadata:
   title: Guitars
   version: "1"
@@ -40,6 +40,7 @@ Which tracks are guitars, whether they are doubles, their pan and chains, and ma
 - High-pass: 70 to 120 Hz for electric and acoustic parts in a full mix; lower when the guitar plays alone.
 - Low-pass for fizz: not below 7 kHz.
 - EQ: 1 to 4 dB per band.
+- Delay: wet 0.1 to 0.3. Chorus: mix 0.2 to 0.5. Only when the user wants the effect.
 - Compression on acoustic guitar: ratio 2 to 4, attack 10 to 30 ms.
 
 ## Common mistakes

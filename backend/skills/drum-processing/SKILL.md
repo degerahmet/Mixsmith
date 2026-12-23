@@ -1,7 +1,7 @@
 ---
 name: drum-processing
 description: Shape kick, snare, toms, cymbals, and drum buses: punch, attack, sustain, bleed, and harsh cymbals. Use when the user talks about drums, percussion, or transients.
-allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_gain set_track_pan apply_eq apply_compression apply_highpass apply_saturation apply_reverb update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_gain set_track_pan apply_eq apply_compression apply_highpass apply_saturation apply_reverb apply_gate update_effect remove_effect render_preview
 metadata:
   title: Drums and transients
   version: "1"
@@ -33,6 +33,7 @@ Which tracks are drums, whether they are single mics or one stem, their chains, 
 
 - Punch comes from the difference between the hit and what follows: more compression often means less punch.
 - A low crest factor means the drums are already dense. Do not compress them again without a reason.
+- A gate lowers bleed between hits on single mics. It is wrong for overheads and full drum stems.
 - Drum mics share the same hits. Never move one mic's timing on its own.
 
 ## Parameter safety
@@ -40,6 +41,7 @@ Which tracks are drums, whether they are single mics or one stem, their chains, 
 - EQ: 1 to 4 dB per band.
 - Compression for punch: ratio 3 to 4, attack 15 to 40 ms, release 50 to 150 ms, 2 to 5 dB of gain reduction.
 - High-pass on hi-hats and overheads only: 100 to 300 Hz, and lower if the overheads carry the kit.
+- Gate: threshold between the bleed and the softest wanted hit, 10 to 30 dB of reduction, hold 50 to 150 ms.
 - Saturation: drive 2 to 6 dB, mixed in.
 
 ## Common mistakes
@@ -47,6 +49,7 @@ Which tracks are drums, whether they are single mics or one stem, their chains, 
 - A fast attack on a track that should be punchier.
 - A high-pass on a full drum stem that removes the kick.
 - Reverb on the kick.
+- A gate that removes ghost notes.
 
 ## Quality checks
 

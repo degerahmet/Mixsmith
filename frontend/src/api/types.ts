@@ -139,6 +139,41 @@ export type Effect = EffectBase &
         oversampling: 1 | 2 | 4;
       }
     | { type: "stereo_width"; width: number; mono_below_hz: number | null }
+    | {
+        type: "deesser";
+        frequency_hz: number;
+        threshold_db: number;
+        ratio: number;
+        max_reduction_db: number;
+        attack_ms: number;
+        release_ms: number;
+      }
+    | {
+        type: "gate";
+        threshold_db: number;
+        hysteresis_db: number;
+        reduction_db: number;
+        attack_ms: number;
+        hold_ms: number;
+        release_ms: number;
+      }
+    | {
+        type: "delay";
+        time_ms: number;
+        feedback: number;
+        wet_level: number;
+        low_cut_hz: number;
+        high_cut_hz: number;
+        ping_pong: boolean;
+      }
+    | {
+        type: "chorus";
+        rate_hz: number;
+        depth_ms: number;
+        delay_ms: number;
+        mix: number;
+        width: number;
+      }
   );
 
 /** What to send for a new effect: the type plus any settings to override. */

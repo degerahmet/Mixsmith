@@ -1,7 +1,7 @@
 ---
 name: stereo-depth
 description: Place tracks left to right and front to back with pan, level, filters, and reverb, and check mono compatibility. Use for width, space, depth, or panning.
-allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_pan set_track_gain apply_reverb apply_eq apply_lowpass update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track analyze_mix detect_frequency_masking set_track_pan set_track_gain apply_reverb apply_eq apply_lowpass apply_stereo_width apply_delay apply_chorus update_effect remove_effect render_preview
 metadata:
   title: Stereo image and depth
   version: "1"
@@ -38,14 +38,15 @@ Pan, channel count, and reverb of the tracks, and the stereo correlation of the 
 ## Parameter safety
 
 - Pan: 0.2 to 0.6 for most supporting parts; 1.0 only for clear pairs or effects.
-- Reverb wet level: 0.08 to 0.3.
+- Stereo width: 0.7 to 1.3, and center the lows below 100 to 150 Hz.
+- Reverb wet level: 0.08 to 0.3. Delay wet: 0.1 to 0.25; ping-pong for width.
 - Correlation that stays below 0 needs a warning about mono.
 
 ## Common mistakes
 
 - Panning a single loud part to one side with nothing to balance it.
 - Reverb on every track.
-- Promising more width on a mono track: pan and reverb place it, they do not widen it.
+- Using stereo width on a mono track: it does nothing. A ping-pong delay or a wide chorus makes a mono track stereo.
 
 ## Quality checks
 

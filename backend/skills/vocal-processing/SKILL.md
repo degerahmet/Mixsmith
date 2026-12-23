@@ -1,7 +1,7 @@
 ---
 name: vocal-processing
 description: Improve vocal clarity, harshness, sibilance, level, and space on vocal tracks. Use when the user talks about vocals, voice, singer, or sibilance.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain apply_eq apply_compression apply_highpass apply_reverb apply_saturation update_effect remove_effect render_preview
+allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain apply_eq apply_compression apply_highpass apply_reverb apply_saturation apply_deesser apply_delay apply_chorus update_effect remove_effect render_preview
 metadata:
   title: Vocal processing
   version: "1"
@@ -33,13 +33,15 @@ Which tracks are vocals, their chains, their spectrum, and which tracks mask the
 
 - Clarity often comes from cutting, not boosting.
 - Clarity and harshness overlap around 2 to 5 kHz: boost and cut there with care.
-- There is no de-esser tool: use a narrow EQ cut between 5 and 9 kHz and say it is not dynamic.
+- For sibilance use the de-esser: it works only on loud "s" sounds, so the rest stays bright.
+- A de-esser belongs after compression, which raises sibilance.
 
 ## Parameter safety
 
 - EQ: 1 to 4 dB per band; q 2 to 4 for harshness cuts.
 - Compression: ratio 2 to 4, attack 5 to 20 ms, release 60 to 150 ms.
-- Reverb wet level: 0.08 to 0.2.
+- De-esser: from 5 to 7 kHz, threshold a little below the loud "s" peaks, 3 to 6 dB at most.
+- Delay: wet 0.1 to 0.25, feedback 0.1 to 0.35. Reverb wet level: 0.08 to 0.2.
 
 ## Common mistakes
 
