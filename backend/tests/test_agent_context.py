@@ -266,6 +266,14 @@ def test_structure_tool_follows_the_words(facts: SessionFacts) -> None:
         assert "analyze_structure" in tools_for(message, facts), message
     for message in ("Make the vocals warmer", "Add a chorus effect to the guitar"):
         assert "analyze_structure" not in tools_for(message, facts), message
+    for message in (
+        "Make the chorus louder",
+        "Turn the vocal down from 1:10 to 1:20",
+        "Nakaratta vokali yükselt",
+    ):
+        assert "set_section_level" in tools_for(message, facts), message
+    for message in ("What key is this song in?", "Make the vocals warmer"):
+        assert "set_section_level" not in tools_for(message, facts), message
     song = {"estimated_tempo_bpm": 96.0, "estimated_key": "A minor", "sections": {"A": [0, 10]}}
     named = replace(facts, song=song)
     assert project_state(context_input(named, "Hi"), 0)["song"] == song

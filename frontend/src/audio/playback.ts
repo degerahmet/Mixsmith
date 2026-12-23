@@ -118,6 +118,7 @@ export function toEngineTracks(projectId: string, tracks: Track[], buses: Bus[])
       pan: track.pan,
       mute: track.mute || (bus?.mute ?? false),
       solo: track.solo,
+      curve: track.level_curve,
     };
   });
 }

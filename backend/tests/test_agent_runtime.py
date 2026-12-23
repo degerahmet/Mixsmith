@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -27,7 +28,7 @@ from app.agents.base import (
 )
 from app.agents.ollama import summarize_result
 from app.agents.resources import ResourceManager
-from app.agents.runtime import ConversationRuntime, set_runtime
+from app.agents.runtime import ConversationRuntime, _Run, set_runtime
 from app.core.config import settings
 from app.models import AgentRun
 from tests.agent_helpers import ScriptedProvider, calm_memory, session_state
@@ -169,6 +170,34 @@ def test_change_is_previewed_measured_and_accepted(
     accepted = client.post(f"{run_url(run)}/accept").json()
     assert accepted["decision"] == "accepted" and accepted["state"] == "completed"
     assert session_state(client, studio)["tracks"]["Vocals"]["gain_db"] == -2.0
+
+
+def test_section_change_names_its_tracks_and_is_previewed_there(
+    client: TestClient, provider: ChatProvider, studio: dict[str, Any], chat: str
+) -> None:
+    vocals = studio["tracks"]["Vocals"]["id"]
+    level = {"track_ids": [vocals], "start_seconds": 1, "end_seconds": 2, "gain_db": -3}
+    provider.scripts = [[("set_section_level", level), "The vocals are lower there."]]
+    run = start(client, studio["id"], chat, "Turn the vocals down from 0:01 to 0:02")["run"]
+    follow(client, run)
+    preview = client.get(run_url(run)).json()["preview"]
+    assert preview["changes"] == ["Vocals: -3 dB in 1 to 2 s"]
+    assert [t["name"] for t in preview["affected_tracks"]] == ["Vocals"]
+    client.post(f"{run_url(run)}/reject")
+    assert session_state(client, studio)["tracks"]["Vocals"]["automation"] == []
+
+    # In a long song, the preview starts a little before the changed part.
+    facts: Any = SimpleNamespace(duration_seconds=200.0, song={"sections": {"Chorus": [60, 90]}})
+    for arguments, expected in (
+        ({"section": "chorus"}, 55.0),
+        ({"start_seconds": 2, "end_seconds": 9}, 0.0),
+        ({"start_seconds": 195, "end_seconds": 200}, 180.0),
+    ):
+        changes = [{"tool": "set_section_level", "arguments": arguments}]
+        fake: Any = SimpleNamespace(changes=changes)
+        assert _Run.preview_start(fake, facts, 20.0) == expected
+    middle: Any = SimpleNamespace(changes=[])
+    assert _Run.preview_start(middle, facts, 20.0) == 90.0
 
 
 def test_reject_restores_the_mixer(

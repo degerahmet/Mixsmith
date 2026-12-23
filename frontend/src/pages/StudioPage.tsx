@@ -24,6 +24,7 @@ import { ChannelList } from "../components/studio/ChannelList";
 import { EffectChain } from "../components/studio/EffectChain";
 import { type EffectsTarget, Mixer } from "../components/studio/Mixer";
 import { BusSettings, TrackRouting } from "../components/studio/Routing";
+import { SectionLevels } from "../components/studio/SectionLevels";
 import { SettingsDialog } from "../components/studio/SettingsDialog";
 import { SongPanel } from "../components/studio/SongPanel";
 import { StudioToolbar } from "../components/studio/StudioToolbar";
@@ -52,6 +53,7 @@ import {
 import { trackStyle, useTrackColors } from "../design/trackColors";
 import { useProject } from "../hooks/useProjects";
 import {
+  useAnalyzeStructure,
   useBuses,
   useCreateBus,
   useCreateRender,
@@ -222,6 +224,7 @@ function SessionStudio({
   );
   const updateTrack = useUpdateTrack(project.id, sessionId);
   const sections = useStructure(project.id, sessionId).data?.sections ?? NO_SECTIONS;
+  const findSections = useAnalyzeStructure(project.id, sessionId);
   const rulerHeight = sections.length > 0 ? RULER_HEIGHT_SECTIONS : RULER_HEIGHT;
   const updateBus = useUpdateBus(project.id, sessionId);
   const createBus = useCreateBus(project.id, sessionId);
@@ -402,6 +405,7 @@ function SessionStudio({
     deleteTrack.error ??
     updateMaster.error ??
     updateBus.error ??
+    findSections.error ??
     createBus.error ??
     deleteBus.error;
   const selectedColor = selected ? colorOf(selected).color : undefined;
@@ -608,6 +612,17 @@ function SessionStudio({
             onPreview={(changes) => updateTrack.preview(selected.id, changes)}
             onCommit={(changes) => updateTrack.commit(selected.id, changes)}
             onAddBus={addBus}
+          />
+        )}
+        {fxShown === "track" && selected && (
+          <SectionLevels
+            key={selected.id}
+            track={selected}
+            sections={sections}
+            finding={findSections.isPending}
+            onFindSections={() => findSections.mutate()}
+            onPreview={(changes) => updateTrack.preview(selected.id, changes)}
+            onCommit={(changes) => updateTrack.commit(selected.id, changes)}
           />
         )}
         {fxBus && (
@@ -868,7 +883,8 @@ function SessionStudio({
                 className="ws-mixer"
                 actions={
                   <span className="panel-hint">
-                    Live playback applies gain, pan, mute, and solo; effects are heard in renders
+                    Live playback applies gain, automation, pan, mute, and solo; effects are heard
+                    in renders
                   </span>
                 }
               >

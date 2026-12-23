@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from app.audio.analysis import AnalysisReport, ComparisonReport, MaskingReport
+from app.audio.automation import DEFAULT_FADE_SECONDS, LevelChange
 from app.audio.effects import (
     MAX_CHAIN_LENGTH,
     ChorusEffect,
@@ -179,6 +180,35 @@ class SetTrackSendInput(TrackChangeBase):
         default=-12.0, ge=-60.0, le=12.0, description="Send level in dB, after the track's fader"
     )
     remove: bool = Field(default=False, description="Remove the send instead of setting it")
+
+
+class SetSectionLevelInput(SessionInput):
+    expected_revision: Revision
+    track_ids: list[TrackId] = Field(
+        min_length=1, max_length=200, description="Every track that changes; all for the whole mix"
+    )
+    section: str | None = Field(
+        default=None, max_length=60, description="Name of a section from analyze_structure"
+    )
+    start_seconds: float | None = Field(
+        default=None, ge=0.0, le=36_000.0, description="Instead of section, with end_seconds"
+    )
+    end_seconds: float | None = Field(default=None, gt=0.0, le=36_000.0)
+    gain_db: float = Field(
+        ge=-60.0,
+        le=12.0,
+        description="Level in that part, added to the fader. 0 removes the change",
+    )
+    fade_seconds: float = Field(
+        default=DEFAULT_FADE_SECONDS, ge=0.005, le=10.0, description="Length of the transition"
+    )
+
+    @model_validator(mode="after")
+    def one_place(self) -> "SetSectionLevelInput":
+        times = (self.start_seconds is not None, self.end_seconds is not None)
+        if any(times) != all(times) or (self.section is not None) == any(times):
+            raise ValueError("Give section, or start_seconds and end_seconds")
+        return self
 
 
 class CreateBusInput(SessionInput):
@@ -434,6 +464,7 @@ class TrackInfo(BaseModel):
     # The bus the track goes through; null is the master.
     output_bus: str | None
     sends: list[Send]
+    automation: list[LevelChange]
     analyzed: bool
 
 
@@ -532,6 +563,22 @@ class TrackChange(BaseModel):
     session_id: int
     revision: int
     track: TrackInfo
+
+
+class TrackLevels(BaseModel):
+    id: int
+    name: str
+    automation: list[LevelChange]
+
+
+class SectionLevelChange(BaseModel):
+    project_id: str
+    session_id: int
+    revision: int
+    start_seconds: float
+    end_seconds: float
+    gain_db: float
+    tracks: list[TrackLevels]
 
 
 class BusChange(BaseModel):

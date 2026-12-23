@@ -15,6 +15,7 @@ from typing import Any, cast
 from sqlalchemy.orm import Session, selectinload
 
 from app.audio import analysis, io, mixer
+from app.audio.automation import parse_automation
 from app.audio.effects import parse_chain
 from app.audio.routing import Bus, parse_buses, parse_sends
 from app.audio.types import AudioBuffer, AudioError
@@ -77,6 +78,7 @@ def snapshot(project: Project, session: AudioSession) -> dict[str, Any]:
                 "effects": track.effects,
                 "output_bus": track.output_bus,
                 "sends": track.sends or [],
+                "automation": track.automation or [],
             }
             for track in session.tracks
         ],
@@ -298,6 +300,7 @@ def build_mix(
                 key=item["stored_filename"],
                 output_bus=item.get("output_bus"),
                 sends=tuple(parse_sends(item.get("sends"))),
+                automation=tuple(parse_automation(item.get("automation"))),
             )
         )
     master = mixer.MasterBus(

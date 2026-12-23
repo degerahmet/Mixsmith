@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audio.automation import dump_automation, parse_automation
 from app.audio.effects import dump_chain, parse_chain
 from app.audio.routing import dump, parse_buses, parse_sends
 from app.db.types import utcnow
@@ -247,6 +248,7 @@ def restore(
     chains = [dump_chain(parse_chain(item["effects"])) for item, _ in wanted]
 
     restored_buses = dump(parse_buses(state.get("buses")))
+    levels = [dump_automation(parse_automation(item.get("automation"))) for item, _ in wanted]
     routing = [dump(parse_sends(item.get("sends"))) for item, _ in wanted]
 
     title = revision.label or revision.summary
@@ -262,7 +264,9 @@ def restore(
             sessions.bump_revision(db, session, expected_revision)
             folder = tracks.originals_dir(project)
             keep = set()
-            for (item, path), chain, sends in zip(wanted, chains, routing, strict=True):
+            for (item, path), chain, sends, automation in zip(
+                wanted, chains, routing, levels, strict=True
+            ):
                 keep.add(item["stored_filename"])
                 if path.parent != folder.resolve():
                     target = folder / item["stored_filename"]
@@ -274,7 +278,7 @@ def restore(
                     track = Track(**{name: item[name] for name in history.SOURCE_FIELDS})
                     session.tracks.append(track)
                 for name in history.SETTING_FIELDS:
-                    value = {"effects": chain, "sends": sends}.get(name)
+                    value = {"effects": chain, "sends": sends, "automation": automation}.get(name)
                     if value is None:
                         value = history.setting(item, name)
                     setattr(track, name, value)

@@ -1,10 +1,10 @@
 """Deterministic offline multitrack rendering.
 
 For each audible track: decode, convert to the mix sample rate, run its effect chain,
-apply its gain and pan (which makes it stereo), and place it on the timeline at its start
-offset. Tracks sum into the master, or into a bus that has its own chain and gain first; a
-send adds a copy of the track to another bus. The sum then goes through the master gain and
-master chain.
+apply its gain, level automation, and pan (which makes it stereo), and place it on the
+timeline at its start offset. Tracks sum into the master, or into a bus that has its own
+chain and gain first; a send adds a copy of the track to another bus. The sum then goes
+through the master gain and master chain.
 
 The mix is always built from time zero, then the requested window is cut out. That way a
 preview of the chorus sounds exactly like the chorus in the full export, even with
@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from app.audio import dsp, dynamics, io
+from app.audio.automation import LevelChange, apply_automation
 from app.audio.effects import Effect, SidechainEffect, SidechainInput, apply_chain
 from app.audio.routing import Bus, Send
 from app.audio.types import AudioBuffer, AudioError
@@ -47,6 +48,8 @@ class MixTrack:
     output_bus: str | None = None
     # Copies sent to other buses, after the fader and pan.
     sends: Sequence[Send] = field(default_factory=tuple)
+    # Level changes over time, on top of the fader.
+    automation: Sequence[LevelChange] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -117,14 +120,16 @@ def prepare_track(
     keys: Mapping[str, dynamics.SidechainKey] | None = None,
     loader: Loader = io.load,
 ) -> AudioBuffer:
-    """Decode, resample, run the chain, and apply gain and pan. Returns stereo audio."""
+    """Decode, resample, run the chain, and apply gain, automation, and pan. Returns stereo."""
     audio = _load(track, sample_rate, loader)
     if tail_seconds > 0:
         tail = np.zeros((audio.shape[0], round(tail_seconds * sample_rate)), dtype=np.float32)
         audio = np.concatenate([audio, tail], axis=1)
-    sidechain = SidechainInput(keys or {}, round(track.start_offset_seconds * sample_rate))
+    offset = round(track.start_offset_seconds * sample_rate)
+    sidechain = SidechainInput(keys or {}, offset)
     audio = apply_chain(track.effects, audio, sample_rate, sidechain=sidechain)
     audio = dsp.apply_gain(audio, track.gain_db)
+    audio = apply_automation(audio, track.automation, sample_rate, offset)
     return dsp.pan(audio, track.pan)
 
 

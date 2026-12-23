@@ -1,7 +1,7 @@
 ---
 name: vocal-processing
 description: Improve vocal clarity, harshness, sibilance, level, and space on vocal tracks. Use when the user talks about vocals, voice, singer, or sibilance.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain apply_eq apply_compression apply_highpass apply_reverb apply_saturation apply_deesser apply_delay apply_chorus create_bus set_track_send update_bus set_track_output remove_bus update_effect remove_effect render_preview
+allowed-tools: get_session analyze_structure list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_section_level apply_eq apply_compression apply_highpass apply_reverb apply_saturation apply_deesser apply_delay apply_chorus create_bus set_track_send update_bus set_track_output remove_bus update_effect remove_effect render_preview
 metadata:
   title: Vocal processing
   version: "1"

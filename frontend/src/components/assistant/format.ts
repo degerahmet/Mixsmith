@@ -2,7 +2,7 @@
  * Pure helpers for the assistant UI: readable tool-call summaries, the text context that
  * references add to a message, render ids found in tool calls, and track mentions.
  */
-import { formatDb, formatPan } from "../../audio/format";
+import { formatDb, formatPan, formatTime } from "../../audio/format";
 import type { AssistantAttachment } from "../../hooks/useAssistant";
 import type {
   ProviderId,
@@ -216,6 +216,17 @@ export function describeTool(call: ToolCallRecord, tracks: Track[]): ToolView {
     case "set_track_pan": {
       const pan = num(args.pan);
       return view(pan === null ? "Changed pan" : `Panned to ${formatPan(pan)}`, "sliders");
+    }
+    case "set_section_level": {
+      const gain = num(args.gain_db);
+      const place =
+        typeof args.section === "string"
+          ? args.section
+          : `${formatTime(num(args.start_seconds) ?? 0)} to ${formatTime(num(args.end_seconds) ?? 0)}`;
+      return view(
+        gain === null ? "Changed a section's level" : `Set ${place} to ${formatDb(gain)}`,
+        "sliders",
+      );
     }
     case "set_track_mute":
       return args.mute ? view("Muted", "volume-off") : view("Unmuted", "volume");

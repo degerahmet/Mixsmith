@@ -95,6 +95,7 @@ def describe_change(change: dict[str, Any]) -> str:
             "project_id",
             "session_id",
             "track_id",
+            "track_ids",
             "bus_id",
             "expected_revision",
             "effect_type",
@@ -109,6 +110,11 @@ def describe_change(change: dict[str, Any]) -> str:
         return f"{where}: {'muted' if args.get('mute') else 'unmuted'}"
     if tool == "set_track_solo":
         return f"{where}: {'soloed' if args.get('solo') else 'solo off'}"
+    if tool == "set_section_level":
+        place = args.get("section") or (
+            f"{args.get('start_seconds', 0):g} to {args.get('end_seconds', 0):g} s"
+        )
+        return f"{where}: {args.get('gain_db', 0):+g} dB in {place}"
     if tool == "create_bus":
         return f"new bus {args.get('name')}"
     if tool == "remove_bus":

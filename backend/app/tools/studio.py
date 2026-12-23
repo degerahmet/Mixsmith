@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.audio import analysis
+from app.audio.automation import LevelChange, parse_automation
 from app.audio.effects import (
     ChorusEffect,
     CompressorEffect,
@@ -51,6 +52,7 @@ from app.tools.loading import (
 )
 from app.tools.registry import (
     InvalidArgumentsError,
+    NotFoundError,
     ToolCategory,
     ToolContext,
     ToolRegistry,
@@ -95,6 +97,7 @@ def track_info(track: Track) -> m.TrackInfo:
         effects=parse_chain(track.effects),
         output_bus=track.output_bus,
         sends=parse_sends(track.sends),
+        automation=parse_automation(track.automation),
         analyzed=track.analysis is not None,
     )
 
@@ -328,6 +331,51 @@ def set_track_mute(ctx: ToolContext, args: m.SetMuteInput) -> m.TrackChange:
 
 def set_track_solo(ctx: ToolContext, args: m.SetSoloInput) -> m.TrackChange:
     return _change_track(ctx, args, {"solo": args.solo})
+
+
+def set_section_level(ctx: ToolContext, args: m.SetSectionLevelInput) -> m.SectionLevelChange:
+    with ctx.db() as db, service_errors():
+        project = load_project(ctx, db, args.project_id)
+        session = load_session(db, project, args.session_id)
+        for track_id in args.track_ids:
+            load_track(db, project, track_id)
+        start, end = args.start_seconds, args.end_seconds
+        if args.section is not None:
+            sections = structure.sections(session, structure.cached(project, session))
+            named = {section.name.casefold(): section for section in sections}
+            found = named.get(args.section.strip().casefold())
+            if found is None:
+                known = ", ".join(section.name for section in sections)
+                raise NotFoundError(
+                    f"No section is called {args.section!r}. "
+                    + (f"Sections: {known}" if known else "Call analyze_structure first"),
+                )
+            start, end = found.start_seconds, found.end_seconds
+        assert start is not None and end is not None
+        change = LevelChange(
+            start_seconds=start,
+            end_seconds=end,
+            gain_db=args.gain_db,
+            fade_seconds=args.fade_seconds,
+        )
+        tracks.set_levels(
+            db, project, session, args.track_ids, change, expected_revision=args.expected_revision
+        )
+        return m.SectionLevelChange(
+            project_id=project.id,
+            session_id=session.id,
+            revision=session.revision,
+            start_seconds=start,
+            end_seconds=end,
+            gain_db=args.gain_db,
+            tracks=[
+                m.TrackLevels(
+                    id=track.id, name=track.name, automation=parse_automation(track.automation)
+                )
+                for track in session.tracks
+                if track.id in args.track_ids
+            ],
+        )
 
 
 def set_track_output(ctx: ToolContext, args: m.SetTrackOutputInput) -> m.TrackChange:
@@ -799,6 +847,15 @@ def build_registry() -> ToolRegistry:
             )
         )
     for name, title, bus_input, bus_output, bus_handler, what in (
+        (
+            "set_section_level",
+            "Set section level",
+            m.SetSectionLevelInput,
+            m.SectionLevelChange,
+            set_section_level,
+            "Make tracks louder or softer in one part of the song only (level automation), by "
+            "section name or by time.",
+        ),
         (
             "create_bus",
             "Create bus",

@@ -47,6 +47,7 @@ and [mcp.json](mcp.json) (clients that use the `mcpServers` JSON format).
 | `set_track_gain` / `_pan` / `_mute` / `_solo` | settings | Mixer settings |
 | `apply_eq` / `apply_compression` / `apply_limiter` / `apply_reverb` / `apply_deesser` / `apply_gate` / `apply_delay` / `apply_chorus` / `apply_multiband` / `apply_stereo_width` | settings | Adds an effect to a track chain (`track_id`), a master bus (`session_id`), or a bus (`session_id` and `bus_id`) |
 | `apply_sidechain` | settings | Turns `track_id` down while `source_track_id` plays |
+| `set_section_level` | settings | Level automation: makes tracks louder or softer in one section, or between two times |
 | `create_bus` / `update_bus` / `remove_bus` | settings | Buses: groups that tracks go through, or shared effects they send to |
 | `set_track_output` / `set_track_send` | settings | Routes a track through a bus, or sends a copy to one |
 | `update_effect` / `remove_effect` | settings | Edits or removes the effect at an index |

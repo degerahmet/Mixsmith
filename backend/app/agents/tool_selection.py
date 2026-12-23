@@ -4,7 +4,7 @@ allow, most important first so a small context can drop from the end."""
 import re
 
 from app.agents.context import SessionFacts
-from app.agents.intents import ROUTING, STRUCTURE, IntentResult, normalize
+from app.agents.intents import AUTOMATION, ROUTING, STRUCTURE, IntentResult, normalize
 from app.agents.policies import OUTPUT_TOOLS, needs_change_request
 from app.agents.skills import SkillRegistry
 from app.agents.toolbox import BUS_TOOLS
@@ -42,6 +42,7 @@ HINTED = {
     ),
     **dict.fromkeys(BUS_TOOLS, ROUTING),
     "analyze_structure": STRUCTURE,
+    "set_section_level": re.compile(f"{STRUCTURE.pattern}|{AUTOMATION.pattern}"),
     "apply_stereo_width": re.compile(r"\bwid(?:e|er|en\w*|th)\b|\bnarrow\w*|\bstereo\b|\bmono\b"),
 }
 # Nothing to do with these until a session has a bus; ``create_bus`` routes tracks itself.
@@ -58,6 +59,7 @@ CORE = (
     "export_audio",
 )
 MAX_TOOLS = 16
+MAX_NAMED = 2
 
 
 def select_tools(
@@ -118,7 +120,10 @@ def select_tools(
 
 
 def core_only(names: list[str]) -> list[str]:
-    return [name for name in names if name in CORE]
+    """What stays when the context is small: the core tools, and the first of those that are
+    here because the message named them. Without them the request could not be done at all."""
+    named = [name for name in names if name in HINTED and name not in CORE][:MAX_NAMED]
+    return [name for name in names if name in CORE or name in named]
 
 
 def _changes(registry: ToolRegistry, name: str) -> bool:

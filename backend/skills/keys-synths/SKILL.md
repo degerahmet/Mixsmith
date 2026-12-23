@@ -1,7 +1,7 @@
 ---
 name: keys-synths
 description: Shape piano, organ, pads, and synths: width, density, harshness, and space next to vocals and guitars. Use when the user talks about keys, piano, pads, or synths.
-allowed-tools: get_session list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_track_pan apply_eq apply_highpass apply_lowpass apply_compression apply_reverb apply_saturation apply_delay apply_chorus apply_stereo_width update_effect remove_effect render_preview
+allowed-tools: get_session analyze_structure list_tracks get_track_details analyze_track detect_frequency_masking set_track_gain set_section_level set_track_pan apply_eq apply_highpass apply_lowpass apply_compression apply_reverb apply_saturation apply_delay apply_chorus apply_stereo_width update_effect remove_effect render_preview
 metadata:
   title: Keys and synths
   version: "1"

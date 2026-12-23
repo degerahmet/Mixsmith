@@ -61,6 +61,11 @@ class Track(Base):
     # Copies sent to other buses, validated by app.audio.routing.parse_sends.
     sends: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]")
 
+    # Level changes over time, validated by app.audio.automation.parse_automation.
+    automation: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, server_default="[]"
+    )
+
     # Cached app.audio.analysis.AnalysisReport of the original file.
     analysis: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 

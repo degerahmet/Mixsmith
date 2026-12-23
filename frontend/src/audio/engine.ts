@@ -8,7 +8,7 @@
  *
  * Each file is decoded into an AudioBuffer and scheduled with its start offset, so every
  * channel stays sample-locked to the shared timeline. Gain, pan, mute, and solo are
- * applied with Web Audio nodes; effect chains are applied only by the backend renderer.
+ * applied with Web Audio nodes, and so is level automation; effect chains are applied only by the backend renderer.
  * Meters read real samples from analysers after each fader and after the group's gain.
  */
 
@@ -23,6 +23,8 @@ export interface EngineTrack {
   pan: number;
   mute: boolean;
   solo: boolean;
+  /** Level over time on top of the gain, as [timeline seconds, dB] corners. */
+  curve?: readonly (readonly [number, number])[];
 }
 
 export interface EngineSnapshot {
@@ -75,6 +77,16 @@ export function dbToGain(db: number): number {
   return db <= -96 ? 0 : 10 ** (db / 20);
 }
 
+/** Level of a curve at a time: straight lines in dB, and flat before and after the corners. */
+export function curveDb(curve: NonNullable<EngineTrack["curve"]>, seconds: number): number {
+  const next = curve.findIndex(([at]) => at > seconds);
+  if (next === 0) return curve[0]![1];
+  if (next === -1) return curve.at(-1)?.[1] ?? 0;
+  const [fromAt, from] = curve[next - 1]!;
+  const [toAt, to] = curve[next]!;
+  return from + ((to - from) * (seconds - fromAt)) / (toAt - fromAt);
+}
+
 /** Splits a stereo signal and measures each side separately. */
 class StereoTap {
   readonly input: ChannelSplitterNode;
@@ -125,6 +137,8 @@ interface Pass {
 interface Voice {
   source: AudioBufferSourceNode;
   envelope: GainNode;
+  /** The track's level over time. */
+  level: GainNode;
   pass: Pass;
 }
 
@@ -265,10 +279,13 @@ export class PlaybackEngine {
       const existing = group.channels.get(track.id);
       if (existing?.track.url === track.url) {
         const moved = existing.track.offset !== track.offset;
+        const curved = String(existing.track.curve ?? "") !== String(track.curve ?? "");
         existing.track = track;
         if (moved && this.playing) {
           this.silence(existing);
           for (const pass of this.passes) this.join(existing, pass);
+        } else if (curved) {
+          for (const voice of existing.voices) this.followCurve(voice, track.curve);
         }
         continue;
       }
@@ -474,8 +491,11 @@ export class PlaybackEngine {
     source.buffer = channel.buffer;
     const envelope = context.createGain();
     source.connect(envelope);
-    envelope.connect(channel.gain);
-    const voice: Voice = { source, envelope, pass };
+    const level = context.createGain();
+    envelope.connect(level);
+    level.connect(channel.gain);
+    const voice: Voice = { source, envelope, level, pass };
+    this.followCurve(voice, channel.track.curve);
     if (into > 0) {
       envelope.gain.setValueAtTime(0, clipStart);
       envelope.gain.linearRampToValueAtTime(1, clipStart + EDGE_SECONDS);
@@ -484,9 +504,34 @@ export class PlaybackEngine {
     if (Number.isFinite(pass.until)) this.stopAtEnd(voice);
     source.onended = () => {
       envelope.disconnect();
+      level.disconnect();
       channel.voices.delete(voice);
     };
     channel.voices.add(voice);
+  }
+
+  /** Schedule the level curve for the rest of a voice's pass. */
+  private followCurve({ level, pass }: Voice, curve: EngineTrack["curve"] = []) {
+    const now = this.graph!.context.currentTime;
+    const { gain } = level;
+    const timeOf = (seconds: number) => pass.at + (seconds - pass.from);
+    gain.cancelScheduledValues(now);
+    let from = now;
+    if (now < pass.at) {
+      gain.setValueAtTime(dbToGain(curveDb(curve, pass.from)), now);
+    } else {
+      // Already playing: slide from the present level to the curve, so an edit does not click.
+      from = now + RAMP_SECONDS;
+      gain.setValueAtTime(gain.value, now);
+      gain.linearRampToValueAtTime(dbToGain(curveDb(curve, pass.from + from - pass.at)), from);
+    }
+    // The level holds up to the start of the pass, and a line in dB is an exponential in gain.
+    const start = Math.max(from, pass.at);
+    if (start > from) gain.setValueAtTime(dbToGain(curveDb(curve, pass.from)), start);
+    for (const [seconds, db] of curve) {
+      const at = timeOf(seconds);
+      if (at > start && seconds < pass.until) gain.exponentialRampToValueAtTime(dbToGain(db), at);
+    }
   }
 
   /** Fade out and stop a voice where its pass ends, or let it run when it has no end. */

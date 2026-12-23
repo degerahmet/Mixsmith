@@ -60,10 +60,11 @@ SETTING_FIELDS = (
     "effects",
     "output_bus",
     "sends",
+    "automation",
 )
 # Settings added after histories existed. A default is left out of the state, so a session
 # that does not use them keeps the hash it always had.
-DEFAULTS: dict[str, Any] = {"output_bus": None, "sends": []}
+DEFAULTS: dict[str, Any] = {"output_bus": None, "sends": [], "automation": []}
 
 
 @dataclass(frozen=True)
@@ -250,6 +251,24 @@ def _send_changes(
     return lines, scope
 
 
+def _time(seconds: float) -> str:
+    return f"{int(seconds // 60)}:{seconds % 60:04.1f}".removesuffix(".0")
+
+
+def _level_changes(who: str, before: list[Any], after: list[Any]) -> list[str]:
+    old = {(c["start_seconds"], c["end_seconds"]): c for c in before}
+    new = {(c["start_seconds"], c["end_seconds"]): c for c in after}
+    lines = []
+    for span in sorted({*old, *new}):
+        if old.get(span) == new.get(span):
+            continue
+        where = f"{who}: level from {_time(span[0])} to {_time(span[1])}"
+        lines.append(
+            f"{where} {new[span]['gain_db']:+g} dB" if span in new else f"{where} back to normal"
+        )
+    return lines
+
+
 def diff(before: dict[str, Any], after: dict[str, Any]) -> tuple[list[str], list[str]]:
     """What changed between two states: readable lines, and the settings touched."""
     lines: list[str] = []
@@ -285,7 +304,9 @@ def diff(before: dict[str, Any], after: dict[str, Any]) -> tuple[list[str], list
                 lines += _effect_changes(who, a, b)
                 continue
             scope.append(f"track:{key}:{name}")
-            if name == "output_bus":
+            if name == "automation":
+                lines += _level_changes(who, a, b)
+            elif name == "output_bus":
                 lines.append(f"{who}: output to {bus_names.get(b, 'the master')}")
             elif name in ("mute", "solo"):
                 lines.append(f"{who}: {'' if b else 'un'}{name}{'d' if name == 'mute' else 'ed'}")
