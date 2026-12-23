@@ -7,7 +7,7 @@ LOCK = uv pip compile pyproject.toml --quiet --upgrade --universal --python-vers
 	--generate-hashes --no-annotate --custom-compile-command "make lock"
 
 .DEFAULT_GOAL := help
-.PHONY: help dev check lock licenses up down logs test lint format migrate revision seed prod-up
+.PHONY: help dev vocals check lock lock-separator licenses up down logs test lint format migrate revision seed prod-up
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -15,12 +15,20 @@ help: ## Show this help
 dev: ## Set up and start the studio without Docker
 	python3 scripts/dev.py
 
+vocals: ## Install the optional vocal separation (asks before downloading)
+	python3 scripts/setup_vocals.py
+
 check: ## Start the studio with an empty data folder, test it, and stop
 	python3 scripts/dev.py --check
 
 lock: ## Update the backend lock files after changing pyproject.toml (needs uv)
 	cd backend && $(LOCK) -o requirements.lock
 	cd backend && $(LOCK) --extra dev -o requirements-dev.lock
+
+lock-separator: ## Update the lock file of vocal separation (needs uv)
+	cd backend/separator && uv pip compile requirements.in --override overrides.txt --quiet \
+		--upgrade --universal --python-version 3.12 --generate-hashes --no-annotate \
+		--custom-compile-command "make lock-separator" -o requirements.lock
 
 licenses: ## List the licenses of all installed dependencies
 	backend/.venv/bin/python scripts/licenses.py

@@ -39,6 +39,8 @@ Codex CLI is not available inside the container. Ollama on your machine is.
 
 **Mix.** A multitrack studio with resizable panels, live gain, pan, mute, solo, and real meters. Effect chains per track and on the master: filters, parametric EQ, compressor, true-peak limiter, reverb, saturation, and stereo width. Effects are heard in renders.
 
+**Separate.** Split a finished song into vocals and instrumental with a local model. Optional, and installed on its own. See [vocal separation](docs/vocal-separation.md).
+
 **Measure.** Loudness (LUFS), loudness range, sample and true peak, dynamics, spectrum, clipping, stereo correlation, and masking between tracks.
 
 **Master.** Ten profiles plus your own, an adaptive chain you can edit, loudness and true-peak targets, reference tracks, a technical report, and WAV, FLAC, or MP3 export that is read back and measured. See [mastering](docs/mastering-engine.md).
@@ -116,6 +118,7 @@ make seed      # create a demo project
 | [Quickstart](docs/quickstart.md) | [Architecture](docs/architecture.md) |
 | [Importing music](docs/importing.md) | [Tests and evaluation](docs/testing.md) |
 | [Versions and comparison](docs/version-history.md) | [MCP server](docs/mcp/README.md) and [tools](docs/agent-tools.md) |
+| [Vocal separation](docs/vocal-separation.md) | |
 | [Mastering](docs/mastering-engine.md) and [export](docs/audio-export.md) | [Agent](docs/agent-architecture.md) and [skills](docs/agent-skills.md) |
 | [Assistants](docs/assistants.md) and [local models](docs/local-models.md) | [Design system](docs/design-system.md) |
 | [Privacy](docs/privacy.md) | [Dependency licenses](docs/dependency-licenses.md) |

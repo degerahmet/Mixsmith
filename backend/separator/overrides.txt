@@ -1,0 +1,9 @@
+# audio-separator depends on these for model families Mixsmith does not use. Leaving them out
+# saves space, and diffq is CC-BY-NC. The environment is installed with --no-deps.
+diffq ; sys_platform == "never"
+diffq-fixed ; sys_platform == "never"
+julius ; sys_platform == "never"
+onnx-weekly ; sys_platform == "never"
+onnx2torch-py313 ; sys_platform == "never"
+resampy ; sys_platform == "never"
+samplerate ; sys_platform == "never"

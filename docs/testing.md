@@ -21,6 +21,8 @@
 - **AI models are simulated.** Provider tests use a scripted Ollama server and a stand-in for
   the Codex CLI. They cover malformed tool calls, timeouts, small contexts, and missing
   models. They do not show how well a real model works.
+- **The vocal separation model is simulated** by a script with the same command line. See
+  [vocal-separation.md](vocal-separation.md) for the real one.
 - **jsdom has no audio.** Component tests use a fake audio context. Only the browser tests say
   something about playback.
 

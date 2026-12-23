@@ -1,0 +1,61 @@
+# Vocal separation
+
+Splits a track into **vocals** and **instrumental**, on your computer. It is optional and not
+part of the normal setup.
+
+## Install
+
+```bash
+python3 scripts/setup_vocals.py
+```
+
+It shows the sizes and asks before it downloads. On a Mac, plan for about 2.5 GB (an estimate): 0.9 GB for
+the model and the rest for PyTorch. On Linux it is about 7 GB, because PyTorch brings its CUDA
+libraries. It needs Python 3.12, 3.13, or 3.14. It does not run inside the Docker containers.
+
+To uninstall, delete `backend/.venv-separator` and `DATA_DIR/models/separation`.
+
+## Use
+
+Select a track in the timeline and press the microphone button. When the job is done:
+
+- There are two new tracks, `Vocals (<name>)` and `Instrumental (<name>)`, with the gain, pan,
+  mute, solo, and start of the source. They do not get its effects.
+- The source is muted, so the mix does not get louder. Its file is never changed.
+- All of this is one entry in History. Restore the entry before it to undo everything.
+
+The two tracks always add up to the source, because the instrumental is the source minus the
+vocals. That does not make the split perfect: what the model misses in one part is heard in the
+other. Listen to both, solo, before you use them.
+
+Jobs run one at a time, and you can keep mixing. Files can be up to 20 minutes long. How long
+it takes depends on the machine: with a graphics chip (Apple Silicon, or NVIDIA on Linux) the
+model uses it, and without one a song takes many minutes.
+
+## Memory
+
+One run used 2.6 GB at its peak on Linux without a graphics chip (a 16-second file; longer
+files add to that). It has **not** been measured on an 8 GB Mac yet. Close the local assistant's model and
+other large apps first if memory is tight. If it runs out, the job fails with a message and the
+session stays as it was.
+
+## How it works
+
+`app/services/separations.py` runs the job, `app/audio/separation.py` the audio part, and
+`backend/separator/worker.py` the model, through
+[python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator).
+
+- **Its own environment.** audio-separator needs `beartype<0.19` and the backend's FastMCP needs
+  a newer one, so they cannot share one. It also means that the model's memory is returned when
+  the job ends, and that Stop takes effect at once.
+- **Offline.** The worker refuses network connections. Only the setup script downloads, from
+  fixed addresses, and it checks every file against a SHA-256 in `separator/model.json`.
+- **Levels.** audio-separator turns down anything that peaks too high. The worker gives it
+  headroom and takes only the vocals; Mixsmith computes the instrumental at the source's own
+  sample rate.
+- **Left out.** `separator/overrides.txt` removes packages for other model families, one of
+  which (`diffq`) is not free for commercial use. Another model from a different family would
+  need them again.
+
+To change the version, edit `separator/requirements.in` and run `make lock-separator`. The
+automated tests use a stand-in for the model, so also separate a real file by hand.

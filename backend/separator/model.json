@@ -1,0 +1,20 @@
+{
+  "name": "Mel-Band RoFormer Vocal by Kimberley Jensen",
+  "license": "MIT",
+  "source": "https://huggingface.co/KimberleyJSN/melbandroformer",
+  "weights": "vocals_mel_band_roformer.ckpt",
+  "files": [
+    {
+      "name": "vocals_mel_band_roformer.ckpt",
+      "url": "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/ac9b0614ab3cd7f77219e18ba494dfd93956c348/MelBandRoformer.ckpt",
+      "sha256": "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e",
+      "size": 913106900
+    },
+    {
+      "name": "vocals_mel_band_roformer.yaml",
+      "url": "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/vocals_mel_band_roformer.yaml",
+      "sha256": "b958b29c8f7195f0d86bee6759a33980db675c4ecaf2fcaa80fa125828e6cd38",
+      "size": 944
+    }
+  ]
+}

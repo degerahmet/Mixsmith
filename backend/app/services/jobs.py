@@ -4,36 +4,42 @@ A small thread pool inside the backend process: no broker, no extra service. Ped
 NumPy, SciPy, and libsndfile release the GIL while they crunch samples, so threads run
 renders in parallel and the API stays responsive. Jobs are keyed (by render id), which
 lets the API tell a running job from one that died with a previous server process.
+
+Vocal separation has a pool of its own with one thread: a job takes minutes, needs the
+memory for itself, and must not keep a render waiting.
 """
 
 import contextlib
 import logging
+import os
 import threading
 from collections.abc import Callable
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
-from typing import Any
+from typing import Any, Literal
 
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+Pool = Literal["audio", "separation"]
+
 _lock = threading.Lock()
-_executor: ThreadPoolExecutor | None = None
+_executors: dict[str, ThreadPoolExecutor] = {}
 _jobs: dict[str, Future[Any]] = {}
 
 
-def _get_executor() -> ThreadPoolExecutor:
-    global _executor
+def _get_executor(pool: Pool) -> ThreadPoolExecutor:
     with _lock:
-        if _executor is None:
-            _executor = ThreadPoolExecutor(
-                max_workers=settings.audio_workers, thread_name_prefix="mixsmith-audio"
+        if pool not in _executors:
+            _executors[pool] = ThreadPoolExecutor(
+                max_workers=settings.audio_workers if pool == "audio" else 1,
+                thread_name_prefix=f"mixsmith-{pool}",
             )
-        return _executor
+        return _executors[pool]
 
 
-def submit(key: str, fn: Callable[..., Any], *args: Any) -> Future[Any]:
-    future = _get_executor().submit(fn, *args)
+def submit(key: str, fn: Callable[..., Any], *args: Any, pool: Pool = "audio") -> Future[Any]:
+    future = _get_executor(pool).submit(fn, *args)
     with _lock:
         _jobs[key] = future
 
@@ -62,6 +68,24 @@ def is_active(key: str) -> bool:
     return future is not None and not future.done()
 
 
+def owner_gone(key: str, pid: int | None) -> bool:
+    """True if the process that owns a job can no longer be running it.
+
+    The API and the MCP server are separate processes sharing one database, so a job queued
+    by one is not in the other's job table. Only this process's own jobs are judged by the
+    job table; another process's job is interrupted once that process has exited.
+    """
+    if pid is None or pid == os.getpid():
+        return not is_active(key)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
 def wait(key: str, timeout: float | None = None) -> None:
     """Block until a job finishes (or was never there). Used by tests and scripts."""
     with _lock:
@@ -72,9 +96,17 @@ def wait(key: str, timeout: float | None = None) -> None:
             future.exception(timeout=timeout)
 
 
-def shutdown() -> None:
-    global _executor
+def abandon(pool: Pool) -> None:
+    """Drop a pool's queued jobs and do not wait for the running one."""
     with _lock:
-        executor, _executor = _executor, None
+        executor = _executors.pop(pool, None)
     if executor is not None:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+
+def shutdown() -> None:
+    with _lock:
+        executors = list(_executors.values())
+        _executors.clear()
+    for executor in executors:
         executor.shutdown(wait=True, cancel_futures=False)

@@ -23,6 +23,7 @@ import { AssistantPanel } from "../components/studio/AssistantPanel";
 import { ChannelList } from "../components/studio/ChannelList";
 import { EffectChain } from "../components/studio/EffectChain";
 import { Mixer } from "../components/studio/Mixer";
+import { SeparationDialog, SeparationNotices } from "../components/studio/Separation";
 import { SettingsDialog } from "../components/studio/SettingsDialog";
 import { StudioToolbar } from "../components/studio/StudioToolbar";
 import { Timeline, TimelineZoom } from "../components/studio/Timeline";
@@ -227,6 +228,7 @@ function SessionStudio({
 
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [separateId, setSeparateId] = useState<number | null>(null);
   const [importNotes, setImportNotes] = useState<string[]>([]);
   const [rejected, setRejected] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -460,6 +462,7 @@ function SessionStudio({
       onSelect={setSelectedId}
       onCommitTrack={updateTrack.commit}
       onRemoveTrack={(id) => deleteTrack.mutate(id)}
+      onSeparateTrack={setSeparateId}
     />
   );
 
@@ -933,6 +936,7 @@ function SessionStudio({
             </button>
           </div>
         )}
+        <SeparationNotices projectId={project.id} sessionId={sessionId} onDone={setSelectedId} />
         {trackError && (
           <p className="notice notice-error" role="alert">
             <Icon name="error" size={16} />
@@ -979,6 +983,12 @@ function SessionStudio({
         )}
       </AnimatePresence>
 
+      <SeparationDialog
+        projectId={project.id}
+        sessionId={sessionId}
+        track={tracks.find((track) => track.id === separateId)}
+        onClose={() => setSeparateId(null)}
+      />
       <SettingsDialog
         project={project}
         open={settingsOpen}

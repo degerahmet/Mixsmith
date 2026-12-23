@@ -336,6 +336,36 @@ export interface Render {
   finished_at: string | null;
 }
 
+// Vocal separation (backend/app/schemas/separation.py)
+
+export interface SeparationSupport {
+  available: boolean;
+  problem: string | null;
+  setup_command: string;
+  model: string;
+  model_license: string;
+  model_source: string;
+  download_bytes: number;
+  max_seconds: number;
+}
+
+export interface Separation {
+  id: string;
+  session_id: number;
+  track_id: number | null;
+  track_name: string;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  /** 0 to 1, or null until the model has loaded. */
+  progress: number | null;
+  model: string;
+  error: string | null;
+  vocals_track_id: number | null;
+  instrumental_track_id: number | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 // Assistants (backend/app/agents and app/schemas/assistant.py)
 
 export type ProviderId = "codex" | "ollama";

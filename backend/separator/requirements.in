@@ -1,0 +1,8 @@
+# Vocal separation runs in its own environment (backend/.venv-separator), because
+# audio-separator needs beartype<0.19 and the backend's fastmcp needs a newer one.
+# Update the lock file with `make lock-separator`.
+audio-separator[cpu]==0.49.1
+# Imported by audio-separator but not declared; older librosa versions brought it along.
+audioread~=3.0
+# One version for every Python.
+librosa==1.0.1

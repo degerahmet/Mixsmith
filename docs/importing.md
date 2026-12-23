@@ -6,7 +6,7 @@ confirm. It works on copies. The project on your disk is never changed.
 
 | You have | Choose | You get |
 | --- | --- | --- |
-| One finished song | Stereo mix | One track to review or master. Its instruments cannot be separated. |
+| One finished song | Stereo mix | One track to review or master. You can [separate the vocals](vocal-separation.md), but not single instruments. |
 | Exported stems, or a ZIP of them | Multitrack stems | One track per file, aligned from the start or by Broadcast WAV start times |
 | A DAW project and its audio | Existing DAW project | One track per audio track, with clips joined into aligned stems |
 

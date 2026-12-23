@@ -12,6 +12,7 @@ from app.api import (
     projects,
     renders,
     revisions,
+    separations,
     system,
     tracks,
     users,
@@ -22,6 +23,7 @@ api_router.include_router(projects.router)
 api_router.include_router(imports.router)
 api_router.include_router(tracks.router)
 api_router.include_router(renders.router)
+api_router.include_router(separations.router)
 api_router.include_router(revisions.router)
 api_router.include_router(feedback.router)
 api_router.include_router(mastering.router)
