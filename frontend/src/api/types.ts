@@ -466,6 +466,8 @@ export interface SeparationSupport {
   available: boolean;
   problem: string | null;
   setup_command: string;
+  /** The setup is fetching the model right now. */
+  downloading: boolean;
   model: string;
   model_license: string;
   model_source: string;

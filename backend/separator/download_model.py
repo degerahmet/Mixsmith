@@ -10,11 +10,14 @@ import hashlib
 import json
 import shutil
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
 MODEL = json.loads((Path(__file__).resolve().parent / "model.json").read_text("utf-8"))
 CHUNK = 1 << 20
+# A part file that has not grown for this long is left over from a crash.
+STALLED_SECONDS = 120
 
 
 def fail(message: str) -> None:
@@ -52,6 +55,8 @@ def download(file: "dict[str, object]", folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / str(file["name"])
     partial = target.with_name(target.name + ".partial")
+    if partial.is_file() and time.time() - partial.stat().st_mtime < STALLED_SECONDS:
+        fail(f"{target.name} is already being downloaded. Wait for it to finish.")
     size = int(str(file["size"]))
     try:
         with urllib.request.urlopen(str(file["url"]), timeout=60) as response:

@@ -5,6 +5,7 @@ separator/worker.py, so the real process handling runs without the optional down
 """
 
 import hashlib
+import os
 import subprocess
 import sys
 import time
@@ -401,6 +402,24 @@ def test_reports_what_is_missing(
     assert separation.problem() == "The vocal separation model is not downloaded"
 
 
+def test_a_running_download_is_told_apart_from_an_abandoned_one(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "separator_venv", tmp_path / "venv")
+    monkeypatch.setattr(type(settings), "separation_models_dir", property(lambda _: tmp_path))
+    python = separation.environment_python()
+    python.parent.mkdir(parents=True)
+    python.touch()
+    partial = tmp_path / f"{separation.model_info().files[0].name}.partial"
+    partial.touch()
+    support = client.get("/api/audio/separation").json()
+    assert (support["available"], support["downloading"]) == (False, True)
+    assert support["problem"] == "The vocal separation model is still being downloaded"
+    os.utime(partial, (0, 0))
+    support = client.get("/api/audio/separation").json()
+    assert (support["available"], support["downloading"]) == (False, False)
+
+
 def test_docker_gets_commands_that_work_there(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -428,6 +447,13 @@ def test_download_keeps_only_the_expected_file(tmp_path: Path) -> None:
     }
     download_model.download(file, tmp_path / "models")
     assert (tmp_path / "models/model.bin").read_bytes() == b"model"
+
+    partial = tmp_path / "models/model.bin.partial"
+    partial.write_bytes(b"mo")
+    with pytest.raises(SystemExit, match="already being downloaded"):
+        download_model.download(file, tmp_path / "models")
+    assert partial.read_bytes() == b"mo"
+    partial.unlink()
 
     with pytest.raises(SystemExit, match="not the expected file"):
         download_model.download({**file, "name": "other.bin", "sha256": "0"}, tmp_path / "models")

@@ -13,6 +13,8 @@ class SeparationSupport(BaseModel):
     # What is missing, and the command that installs it (run in the Mixsmith folder).
     problem: str | None
     setup_command: str
+    # The setup is fetching the model right now, so waiting is enough.
+    downloading: bool
     model: str
     model_license: str
     model_source: str

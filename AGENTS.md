@@ -211,7 +211,7 @@ make test | make lint | make format | make migrate | make seed
 Without Docker (installs from the lock files, migrates, and starts both servers):
 
 ```bash
-python3 scripts/dev.py           # --demo, --setup, --check, --api-port, --web-port
+python3 scripts/dev.py           # --full (with vocals), --demo, --setup, --check, --api-port, --web-port
 ```
 
 Before you finish a change, run what CI runs:

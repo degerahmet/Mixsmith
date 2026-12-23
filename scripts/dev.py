@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Set up and start Mixsmith for development, without Docker.
+"""Set up and start Mixsmith without Docker.
 
+    python3 scripts/dev.py --full     everything, with vocal separation, and open the browser
     python3 scripts/dev.py            install what is missing, then start the studio
     python3 scripts/dev.py --demo     also create a demo project with a generated song
     python3 scripts/dev.py --setup    install only
@@ -24,6 +25,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -140,6 +142,34 @@ def setup() -> None:
         stamp.write_text(digest(lock))
 
 
+def keep_data_outside() -> None:
+    """Put projects in ~/Mixsmith Projects, so a new download of Mixsmith finds them again.
+
+    Only for a first installation: an existing .env or existing projects stay as they are.
+    """
+    settings = ROOT / ".env"
+    if settings.exists() or (BACKEND / "data" / "mixsmith.db").exists():
+        return
+    folder = (Path.home() / "Mixsmith Projects").as_posix()
+    quoted = folder.replace("\\", "\\\\").replace("'", "\\'")  # As python-dotenv reads it.
+    settings.write_text(
+        "# Projects, settings, and the vocal model. See .env.example for more.\n"
+        f"DATA_DIR='{quoted}'\n",
+        encoding="utf-8",
+    )
+    say(f"Your projects will be kept in {folder}")
+
+
+def setup_vocals() -> None:
+    """The studio is useful without vocal separation, so a problem here does not stop it."""
+    script = ROOT / "scripts" / "setup_vocals.py"
+    if subprocess.run([sys.executable, str(script), "--yes"], cwd=ROOT).returncode != 0:
+        say(
+            "\nVocal separation was not installed; the reason is above. Everything else works.\n"
+            "Run the same command again to retry."
+        )
+
+
 # Running
 
 
@@ -189,7 +219,9 @@ def serve(options: argparse.Namespace, env: dict[str, str]) -> None:
     for port in (options.api_port, options.web_port):
         if not port_is_free(port):
             fail(
-                f"Port {port} is in use. Stop the other program, or pass --api-port and --web-port."
+                f"Port {port} is in use. Mixsmith may already be running: open "
+                f"http://localhost:{options.web_port}. Otherwise stop the other program, or pass "
+                "--api-port and --web-port."
             )
     python = str(VENV_PYTHON)
     run([python, "-m", "alembic", "upgrade", "head"], BACKEND, env)
@@ -241,6 +273,8 @@ def serve(options: argparse.Namespace, env: dict[str, str]) -> None:
             )
             return
         say(f"\nMixsmith is running at {web} (API docs: {api}/docs). Press Ctrl+C to stop.\n")
+        if options.full:
+            webbrowser.open(web)
         while all(process.poll() is None for process in processes):
             time.sleep(0.5)
         fail("One of the servers stopped. Its messages are above.")
@@ -252,8 +286,11 @@ def serve(options: argparse.Namespace, env: dict[str, str]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Set up and start Mixsmith for development, without Docker."
+    parser = argparse.ArgumentParser(description="Set up and start Mixsmith without Docker.")
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="also install vocal separation, keep projects in ~/Mixsmith Projects, open the browser",
     )
     parser.add_argument("--demo", action="store_true", help="create the demo project")
     parser.add_argument("--setup", action="store_true", help="install only, start nothing")
@@ -264,13 +301,19 @@ def main() -> None:
     parser.add_argument("--web-port", type=int, default=5173)
     options = parser.parse_args()
 
+    if options.full:
+        keep_data_outside()
     setup()
+    if options.full:
+        setup_vocals()
     report_optional_tools()
     if options.setup:
         say("Setup is done. Start the studio with: python3 scripts/dev.py")
         return
     # A stop request ends both servers, like Ctrl+C.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+    if hasattr(signal, "SIGHUP"):  # The terminal window was closed.
+        signal.signal(signal.SIGHUP, signal.default_int_handler)
     if options.check:
         with tempfile.TemporaryDirectory(prefix="mixsmith-check-") as folder:
             env = {**os.environ, "DATA_DIR": folder}

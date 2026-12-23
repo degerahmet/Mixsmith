@@ -96,6 +96,7 @@ export class FakeBackend {
   sent: MessageInput[] = [];
   calls: string[] = [];
   separationInstalled = true;
+  separationDownloading = false;
   separations: Separation[] = [];
   created: { provider?: ProviderId; model?: string }[] = [];
   /** Answers the next message with this error instead of starting a run. */
@@ -276,7 +277,12 @@ export class FakeBackend {
       case "/api/audio/separation":
         return json({
           available: this.separationInstalled,
-          problem: this.separationInstalled ? null : "Vocal separation is not installed",
+          problem: this.separationInstalled
+            ? null
+            : this.separationDownloading
+              ? "The vocal separation model is still being downloaded"
+              : "Vocal separation is not installed",
+          downloading: this.separationDownloading,
           setup_command: "python3 scripts/setup_vocals.py",
           model: "Test model",
           model_license: "MIT",

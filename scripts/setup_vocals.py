@@ -12,7 +12,9 @@ For Docker, see docs/vocal-separation.md.
 """
 
 import argparse
+import os
 import shutil
+import ssl
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +61,17 @@ def backend_paths() -> "tuple[Path, Path]":
         fail(f"Could not read the settings of the backend:\n{done.stderr}")
     venv, models = done.stdout.strip().splitlines()[-2:]
     return Path(venv), Path(models)
+
+
+def find_certificates() -> None:
+    """Python from python.org finds no root certificates on a Mac until a file of its own is
+    run. The backend's environment has a set, so use that one."""
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile is None and paths.capath is None:
+        code = "import certifi; print(certifi.where())"
+        done = subprocess.run([str(VENV_PYTHON), "-c", code], capture_output=True, text=True)
+        if done.returncode == 0:
+            os.environ["SSL_CERT_FILE"] = done.stdout.strip()
 
 
 def works(venv: Path) -> bool:
@@ -114,6 +127,7 @@ def main() -> None:
             return
     if needs_environment:
         install_environment(venv)
+    find_certificates()
     for file in files:
         download(file, models)
     say('Done. Select a track in the studio and choose "Separate vocals".')

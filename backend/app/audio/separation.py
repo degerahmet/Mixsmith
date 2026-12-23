@@ -15,6 +15,7 @@ import logging
 import os
 import subprocess
 import tempfile
+import time
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -34,6 +35,7 @@ MODEL_RATE = 44_100
 # The whole file is held in memory several times over.
 MAX_SECONDS = 20 * 60
 _ERROR_TAIL = 4000
+_STALLED_SECONDS = 120
 
 
 class SeparationUnavailableError(AudioError):
@@ -75,6 +77,16 @@ def setup_command() -> str:
     return f"{compose} exec backend python -m separator.download_model"
 
 
+def downloading() -> bool:
+    """True while the setup writes the model. A part file left by a crash stops counting."""
+    for file in model_info().files:
+        partial = settings.separation_models_dir / f"{file.name}.partial"
+        with contextlib.suppress(OSError):
+            if time.time() - partial.stat().st_mtime < _STALLED_SECONDS:
+                return True
+    return False
+
+
 def problem() -> str | None:
     """Why separation cannot run on this machine, or None if it can.
 
@@ -86,6 +98,8 @@ def problem() -> str | None:
     for file in model_info().files:
         path = settings.separation_models_dir / file.name
         if not path.is_file() or path.stat().st_size != file.size:
+            if downloading():
+                return "The vocal separation model is still being downloaded"
             return "The vocal separation model is not downloaded"
     return None
 

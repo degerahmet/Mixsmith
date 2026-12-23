@@ -37,6 +37,18 @@ it("says how to install it, and starts nothing", async () => {
   expect(started()).toHaveLength(0);
 });
 
+it("waits for a model that is still being downloaded", async () => {
+  backend.separationInstalled = false;
+  backend.separationDownloading = true;
+  const { dialog } = await openDialog();
+  expect(await dialog.findByText(/still being downloaded/)).toBeVisible();
+  expect(dialog.queryByText(/setup_vocals/)).toBeNull();
+
+  backend.separationInstalled = true;
+  backend.separationDownloading = false;
+  expect(await dialog.findByRole("button", { name: "Separate" }, { timeout: 5000 })).toBeVisible();
+});
+
 it("follows a job from the dialog to the new tracks", async () => {
   const { user, dialog } = await openDialog();
   await user.click(await dialog.findByRole("button", { name: "Separate" }));

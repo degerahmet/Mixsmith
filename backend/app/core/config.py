@@ -1,3 +1,6 @@
+import contextlib
+import os
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -35,6 +38,8 @@ class Settings(BaseSettings):
     # Defaults to a SQLite file inside data_dir. Override only if you know you need to.
     database_url: str = ""
     secret_key: str = DEV_SECRET_KEY
+    # Read when SECRET_KEY is not set. Created with a random key if it does not exist.
+    secret_key_file: Path | None = None
     access_token_expire_minutes: int = 60
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
     # Renders running at the same time, each on its own worker thread.
@@ -103,6 +108,17 @@ class Settings(BaseSettings):
                 "ALLOW_RAW_AUDIO_UPLOAD is not supported: Mixsmith never sends audio to an AI "
                 "provider. Remove the setting or set it to false."
             )
+        return self
+
+    @model_validator(mode="after")
+    def read_secret_key_file(self) -> "Settings":
+        if self.secret_key_file is not None and self.secret_key == DEV_SECRET_KEY:
+            with contextlib.suppress(FileExistsError):
+                self.secret_key_file.parent.mkdir(parents=True, exist_ok=True)
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                with os.fdopen(os.open(self.secret_key_file, flags, 0o600), "w") as file:
+                    file.write(secrets.token_urlsafe(48))
+            self.secret_key = self.secret_key_file.read_text().strip()
         return self
 
     @model_validator(mode="after")
