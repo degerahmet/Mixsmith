@@ -64,6 +64,7 @@ class FakeOllama:
         self.replies: list[Reply] = []
         self.requests: list[dict[str, Any]] = []
         self.chunk_delay = 0.0
+        self.report_usage = True
         self.closed = threading.Event()
         fake = self
 
@@ -137,7 +138,7 @@ class FakeOllama:
                             "message": {"role": "assistant", **chunk},
                             "done": last,
                         }
-                        if last:
+                        if last and fake.report_usage:
                             line.update(prompt_eval_count=100, eval_count=20)
                         self.wfile.write((json.dumps(line) + "\n").encode())
                         self.wfile.flush()
@@ -287,6 +288,15 @@ def test_tool_loop_with_the_real_registry(client: TestClient, ollama: FakeOllama
     assert by_type["tool.completed"]["summary"] == "done (revision 1)"
     assert by_type["message.completed"]["text"] == "The session has no tracks yet."
     assert by_type["run.completed"]["usage"] == {"input_tokens": 200, "output_tokens": 40}
+    # The count grows while the reply is still being made.
+    counts = [
+        (e["input_tokens"], e["output_tokens"]) for e in events if e["type"] == "usage.updated"
+    ]
+    assert counts == [(100, 20), (200, 40)]
+    url = f"{conversations_url(project['id'])}/{conversation_id}"
+    question, answer = client.get(url).json()["messages"]
+    assert (answer["input_tokens"], answer["output_tokens"]) == (200, 40)
+    assert question["input_tokens"] is None
     assert by_type["run.started"]["inference"] == "local"
 
     first, second = ollama.requests
@@ -309,6 +319,17 @@ def test_tool_loop_with_the_real_registry(client: TestClient, ollama: FakeOllama
     send(client, project["id"], conversation_id, "Anything else?")
     roles = [m["role"] for m in ollama.requests[-1]["messages"]]
     assert roles == ["system", "user", "assistant", "user"]
+
+
+def test_missing_token_counts_stay_unknown(client: TestClient, ollama: FakeOllama) -> None:
+    project, conversation_id = setup(client)
+    ollama.report_usage = False
+    ollama.replies = [{"content": "Hello."}]
+    events = send(client, project["id"], conversation_id, "Hi")
+    assert events[-1]["usage"] == {"input_tokens": None, "output_tokens": None}
+    assert not [e for e in events if e["type"] == "usage.updated"]
+    url = f"{conversations_url(project['id'])}/{conversation_id}"
+    assert client.get(url).json()["messages"][-1]["input_tokens"] is None
 
 
 def test_tools_are_scoped_to_the_project(client: TestClient, ollama: FakeOllama) -> None:

@@ -1,5 +1,6 @@
 """Migrations on a clean database and on one that already holds a project."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -91,3 +92,42 @@ def test_upgrade_and_downgrade_keep_existing_tracks(tmp_path: Path, alembic) -> 
     assert rows(tmp_path, "SELECT count(*) FROM tracks") == [(2,)]
     alembic("upgrade", "head")
     assert rows(tmp_path, "SELECT count(*) FROM tracks") == [(2,)]
+
+
+def test_codex_thread_totals_become_the_tokens_of_each_run(tmp_path: Path, alembic) -> None:
+    alembic("upgrade", "cb6f2fc959b0")
+    seed(tmp_path)
+    rows(
+        tmp_path,
+        "INSERT INTO agent_conversations (id, project_id, provider, title) "
+        "VALUES ('c', 'p1', 'codex', 'C'), ('o', 'p1', 'ollama', 'O')",
+    )
+    runs = [
+        ("r1", "c", "codex", 1000, 40),
+        ("r2", "c", "codex", 2500, 90),
+        ("r3", "c", "codex", None, None),
+        ("r4", "c", "codex", 700, 10),  # a new thread
+        ("r5", "c", "codex", 1700, 30),
+        ("r6", "o", "ollama", 100, 20),
+        ("r7", "o", "ollama", 300, 30),
+    ]
+    for minute, (run, conversation, provider, read, written) in enumerate(runs):
+        rows(
+            tmp_path,
+            "INSERT INTO agent_runs (id, conversation_id, project_id, client_id, provider, state, "
+            "intents, skills, selected_track_ids, changes, iterations, tool_calls, input_tokens, "
+            f"output_tokens, created_at) VALUES ('{run}', '{conversation}', 'p1', '{run}', "
+            f"'{provider}', 'completed', '[]', '[]', '[]', '[]', 1, 0, {read or 'NULL'}, "
+            f"{written or 'NULL'}, '2026-12-22 10:0{minute}:00')",
+        )
+
+    alembic("upgrade", "head")
+    counts = "SELECT input_tokens, output_tokens FROM agent_runs ORDER BY id"
+    own = [(1000, 40), (1500, 50), (None, None), (700, 10), (1000, 20), (100, 20), (300, 30)]
+    assert rows(tmp_path, counts) == own
+    usage = rows(tmp_path, "SELECT session_usage FROM agent_conversations ORDER BY id")
+    assert json.loads(usage[0][0]) == {"input_tokens": 1700, "output_tokens": 30}
+    assert usage[1] == (None,)
+
+    alembic("downgrade", "cb6f2fc959b0")
+    assert rows(tmp_path, "SELECT count(*) FROM agent_runs") == [(7,)]

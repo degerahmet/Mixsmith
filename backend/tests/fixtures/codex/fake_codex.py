@@ -141,10 +141,12 @@ def run_exec(argv: list[str]) -> int:
         return 0
     text = "Resumed: the mix looks balanced." if resume else "The vocal sits 2 dB low."
     out({"type": "item.completed", "item": {"id": "item_2", "type": "agent_message", "text": text}})
+    # Like the real CLI (0.162.1), a resumed thread reports the total of all its turns.
+    tokens, written = (3000, 95) if resume else (1200, 40)
     out(
         {
             "type": "turn.completed",
-            "usage": {"input_tokens": 1200, "cached_input_tokens": 0, "output_tokens": 40},
+            "usage": {"input_tokens": tokens, "cached_input_tokens": 0, "output_tokens": written},
         }
     )
     return 0

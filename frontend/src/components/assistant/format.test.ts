@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { contextLines, describeTool, mentionAt, parseContext, stateLabel } from "./format";
+import {
+  contextLines,
+  describeTool,
+  mentionAt,
+  parseContext,
+  stateLabel,
+  sumUsage,
+  usageLabel,
+} from "./format";
 
 const call = (name: string, args: Record<string, unknown>) => ({
   call_id: "1",
@@ -8,6 +16,18 @@ const call = (name: string, args: Record<string, unknown>) => ({
   arguments: args,
   ok: true,
   summary: null,
+});
+
+describe("token counts", () => {
+  it("adds up what was reported and never turns unknown into zero", () => {
+    const none = { input_tokens: null, output_tokens: null };
+    const some = { input_tokens: 1200, output_tokens: 40 };
+    expect(usageLabel(some)).toBe("1,240 tokens (1,200 in, 40 out)");
+    expect(usageLabel({ input_tokens: null, output_tokens: 40 })).toBe("40 output tokens");
+    expect(usageLabel(none)).toBeNull();
+    expect(usageLabel(sumUsage([none, null]))).toBeNull();
+    expect(sumUsage([some, none, some])).toEqual({ input_tokens: 2400, output_tokens: 80 });
+  });
 });
 
 describe("mentionAt", () => {

@@ -871,7 +871,8 @@ class CodexProvider(AgentProvider):
             )
             yield Done(status="failed", usage=mapper.usage)
             return
-        yield Done(status="completed", usage=mapper.usage)
+        # A resumed thread starts from its saved total, so Codex reports the whole thread.
+        yield Done(status="completed", usage=mapper.usage, usage_is_session_total=True)
 
 
 def _drain(process: subprocess.Popen[str], tail: list[str]) -> None:
