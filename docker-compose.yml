@@ -9,11 +9,13 @@ services:
       context: ./backend
       args:
         INSTALL_DEV: "true"
+        WITH_VOCALS: ${WITH_VOCALS:-false}
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-change-me-before-deploying}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      COMPOSE_COMMAND: docker compose
       AUDIO_WORKERS: ${AUDIO_WORKERS:-2}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-2048}
       # Ollama runs on your machine, outside the container.

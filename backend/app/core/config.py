@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=2048, ge=1)
     # The separate Python environment of vocal separation (scripts/setup_vocals.py).
     separator_venv: Path = DEFAULT_SEPARATOR_VENV
+    # Set by the Compose files, so messages can show commands that work with Docker.
+    compose_command: str = ""
 
     # Agent orchestration (app/agents/orchestrator.py). These are startup defaults;
     # mode, approval, hardware profile, cloud escalation, and the local model can also be

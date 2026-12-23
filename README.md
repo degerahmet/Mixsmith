@@ -35,6 +35,29 @@ docker compose up
 
 Codex CLI is not available inside the container. Ollama on your machine is.
 
+#### Vocal separation with Docker
+
+Splitting a song into vocals and instrumental is optional, so the normal image leaves it out. To add it:
+
+1. Turn it on in `.env` and rebuild. This adds about 1.6 GB to the backend image:
+
+   ```bash
+   echo "WITH_VOCALS=true" >> .env
+   docker compose up --build -d
+   ```
+
+2. Download the model once (about 0.9 GB, checked against its hash). It is kept in `backend/data`, so rebuilding does not download it again:
+
+   ```bash
+   docker compose exec backend python -m separator.download_model
+   ```
+
+3. In the studio, select a track and press the microphone button.
+
+Give Docker at least 6 GB of memory (Docker Desktop: **Settings → Resources**): a 16-second test already used up to 3.6 GB, and long songs need more. Containers use the processor only, so a whole song takes many minutes. On an Apple Silicon Mac, the [install without Docker](docs/vocal-separation.md#install) can use the graphics chip.
+
+For the production stack, use `docker compose -f docker-compose.prod.yml` in both steps. Its model is kept in the data volume. To remove vocal separation, set `WITH_VOCALS=false`, rebuild, and delete `models/separation` in the data folder.
+
 ## Screenshots
 
 | | |

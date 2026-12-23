@@ -29,6 +29,10 @@ lock-separator: ## Update the lock file of vocal separation (needs uv)
 	cd backend/separator && uv pip compile requirements.in --override overrides.txt --quiet \
 		--upgrade --universal --python-version 3.12 --generate-hashes --no-annotate \
 		--custom-compile-command "make lock-separator" -o requirements.lock
+	cd backend/separator && uv pip compile requirements.in --override overrides.txt --quiet \
+		--constraint requirements.lock --torch-backend cpu \
+		--universal --python-version 3.13 --generate-hashes --no-annotate \
+		--custom-compile-command "make lock-separator" -o requirements-docker.lock
 
 licenses: ## List the licenses of all installed dependencies
 	backend/.venv/bin/python scripts/licenses.py

@@ -4,6 +4,7 @@ The model is replaced by a small script with the same command line and output as
 separator/worker.py, so the real process handling runs without the optional download.
 """
 
+import hashlib
 import subprocess
 import sys
 import time
@@ -22,6 +23,7 @@ from app.audio.types import AudioBuffer
 from app.core.config import settings
 from app.services import jobs, separations
 from app.services import tracks as track_service
+from separator import download_model
 from tests.audio_signals import sine, write_file
 
 # Takes 40 % of the signal as "vocals".
@@ -385,7 +387,7 @@ def test_reports_what_is_missing(
         f"/api/projects/{project['id']}/tracks/{project['track']['id']}/separations"
     )
     assert response.status_code == 409
-    assert separation.SETUP_COMMAND in response.json()["detail"]
+    assert separation.setup_command() in response.json()["detail"]
 
     # The environment alone is not enough, and neither is half a model file.
     python = separation.environment_python()
@@ -397,6 +399,39 @@ def test_reports_what_is_missing(
     for file in separation.model_info().files:
         (folder / file.name).write_bytes(b"half")
     assert separation.problem() == "The vocal separation model is not downloaded"
+
+
+def test_docker_gets_commands_that_work_there(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def command() -> str:
+        return str(client.get("/api/audio/separation").json()["setup_command"])
+
+    monkeypatch.setattr(settings, "separator_venv", tmp_path / "venv")
+    assert command() == "python3 scripts/setup_vocals.py"
+    monkeypatch.setattr(settings, "compose_command", "docker compose")
+    assert command() == "echo WITH_VOCALS=true >> .env && docker compose up --build -d"
+    python = separation.environment_python()
+    python.parent.mkdir(parents=True)
+    python.touch()
+    assert command() == "docker compose exec backend python -m separator.download_model"
+
+
+def test_download_keeps_only_the_expected_file(tmp_path: Path) -> None:
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"model")
+    file: dict[str, object] = {
+        "name": "model.bin",
+        "url": source.as_uri(),
+        "size": 5,
+        "sha256": hashlib.sha256(b"model").hexdigest(),
+    }
+    download_model.download(file, tmp_path / "models")
+    assert (tmp_path / "models/model.bin").read_bytes() == b"model"
+
+    with pytest.raises(SystemExit, match="not the expected file"):
+        download_model.download({**file, "name": "other.bin", "sha256": "0"}, tmp_path / "models")
+    assert [path.name for path in (tmp_path / "models").iterdir()] == ["model.bin"]
 
 
 def test_other_projects_cannot_see_a_separation(
