@@ -181,6 +181,7 @@ interface LaneProps {
   onSeek: (seconds: number) => void;
   onCommit: (changes: TrackUpdate) => void;
   onRemove: () => void;
+  onSeparate: () => void;
 }
 
 /** Pixels the pointer must move before a press on a clip becomes a drag. */
@@ -202,6 +203,7 @@ function Lane({
   onSeek,
   onCommit,
   onRemove,
+  onSeparate,
 }: LaneProps) {
   const width = Math.max(1, track.duration_seconds * zoom);
   const waveform = useWaveform(projectId, track.id, bucketsFor(width));
@@ -304,6 +306,12 @@ function Lane({
               />
               s
             </label>
+            <IconButton
+              icon="mic"
+              size="sm"
+              label={`Separate vocals of ${track.name}`}
+              onClick={onSeparate}
+            />
             {confirming ? (
               <>
                 <Button size="sm" variant="danger" onClick={onRemove}>
@@ -429,6 +437,8 @@ interface TimelineProps {
   onSelect: (id: number) => void;
   onCommitTrack: (id: number, changes: TrackUpdate) => void;
   onRemoveTrack: (id: number) => void;
+  /** Ask to split a track into vocals and instrumental. */
+  onSeparateTrack: (id: number) => void;
 }
 
 /** Ruler, lanes, and playhead. Lanes line up with the channel list rows. */
@@ -448,6 +458,7 @@ export function Timeline({
   onSelect,
   onCommitTrack,
   onRemoveTrack,
+  onSeparateTrack,
 }: TimelineProps) {
   const playhead = useRef<HTMLDivElement | null>(null);
   const [visibleWidth, setVisibleWidth] = useState(800);
@@ -562,6 +573,7 @@ export function Timeline({
             onSeek={(seconds) => engine.seek(seconds)}
             onCommit={(changes) => onCommitTrack(track.id, changes)}
             onRemove={() => onRemoveTrack(track.id)}
+            onSeparate={() => onSeparateTrack(track.id)}
           />
         ))}
         <div className="playhead-track" aria-hidden="true">

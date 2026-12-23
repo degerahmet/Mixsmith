@@ -24,6 +24,7 @@ of this table that covered was not recorded, so none is marked as done.
 | Real Ollama | `cd backend && MIXSMITH_LIVE_OLLAMA=qwen3:4b .venv/bin/pytest tests/test_assistant_ollama.py -k live` | Passes; otherwise note the model and the message |
 | Real Codex (uses quota) | `cd backend && MIXSMITH_LIVE_CODEX=1 .venv/bin/pytest tests/test_assistant_codex.py -k live` | Passes with the version listed in assistants.md |
 | Memory on an 8 GB Mac | `cd backend && .venv/bin/python scripts/benchmark_agents.py --ollama --profile low_memory --json /tmp/bench.json`, with Activity Monitor open | Memory pressure stays out of red; note peak memory and seconds |
+| Vocal separation on an 8 GB Mac | `python3 scripts/setup_vocals.py`, then separate a whole song with Activity Monitor open | Finishes; note the time and peak memory of the Python process, and listen to both tracks |
 | Dropouts | Play a 16-track session on speakers for five minutes while the assistant answers and a render runs | No clicks or gaps |
 | Real DAW projects | Import one REAPER, one DAWproject, and one Ableton project of your own, and compare with a bounce from that program | Same timing; level differences are explained by the report |
 | Listening | `cd backend && .venv/bin/python -m app.evaluation --before mix.wav --after master.wav --out /tmp/evaluation`, then fill in the sheet on two playback systems | Written notes from at least one person who did not make the master |

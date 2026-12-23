@@ -1,7 +1,7 @@
 """add track automation
 
 Revision ID: c3f81b6a2e97
-Revises: 9a4d3e7c6b15
+Revises: 771da87ba58f
 Create Date: 2026-12-23 05:00:00
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c3f81b6a2e97"
-down_revision: str | None = "9a4d3e7c6b15"
+down_revision: str | None = "771da87ba58f"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

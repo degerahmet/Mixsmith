@@ -184,6 +184,7 @@ TURKISH: tuple[tuple[str, str], ...] = (
     (r"\bmiks\w*", "mix"),
     (r"\bmasterla\w*", "master"),
     (r"\bkıs\w*|\bazalt\w*|\bdüşür\w*", "lower"),
+    (r"\bsustur\w*|\bsessize al\w*", "mute"),
     (r"\byükselt\w*|\bartır\w*", "raise"),
     (r"\bekle\b|\bekler misin\b", "add"),
     (r"\bkaldır\w*", "remove"),

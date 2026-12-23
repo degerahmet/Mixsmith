@@ -27,7 +27,7 @@ from app.agents.base import (
     StructuredResponse,
 )
 from app.agents.config import AssistantConfig, config_path
-from app.agents.orchestrator import AgentOrchestrator, set_orchestrator
+from app.agents.orchestrator import AgentOrchestrator, get_orchestrator, set_orchestrator
 from app.agents.resources import MemoryStatus, ResourceManager
 from tests.audio_signals import noise, sine, write_file
 from tests.conftest import TestingSession
@@ -211,10 +211,13 @@ def start(client: TestClient, project_id: str, request: str, **extra: Any) -> di
 def wait_until_rest(
     client: TestClient, project_id: str, execution_id: str, timeout: float = 60.0
 ) -> dict[str, Any]:
+    """Poll until an execution rests and its worker is done. The worker records the last
+    event just after the final state, so the state alone does not mean a complete log."""
     deadline = time.monotonic() + timeout
+    scheduler = get_orchestrator().scheduler
     while True:
         body: dict[str, Any] = client.get(f"{executions_url(project_id)}/{execution_id}").json()
-        if body["state"] in RESTING:
+        if body["state"] in RESTING and not scheduler.is_active(execution_id):
             return body
         if time.monotonic() > deadline:
             raise AssertionError(f"Execution did not settle: {body['state']}")

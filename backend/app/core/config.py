@@ -15,6 +15,7 @@ DEV_SECRET_KEY = "dev-only-secret-key-change-me-before-deploying"
 
 # backend/data: inside the repository, ignored by git, and bind-mounted in Docker.
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+DEFAULT_SEPARATOR_VENV = Path(__file__).resolve().parents[2] / ".venv-separator"
 
 AIProviderMode = Literal["auto", "local", "advanced"]
 HardwareProfileName = Literal["low_memory", "balanced", "performance"]
@@ -40,6 +41,8 @@ class Settings(BaseSettings):
     audio_workers: int = Field(default=2, ge=1, le=32)
     # Largest single audio file accepted on import, in megabytes.
     max_upload_mb: int = Field(default=2048, ge=1)
+    # The separate Python environment of vocal separation (scripts/setup_vocals.py).
+    separator_venv: Path = DEFAULT_SEPARATOR_VENV
 
     # Agent orchestration (app/agents/orchestrator.py). These are startup defaults;
     # mode, approval, hardware profile, cloud escalation, and the local model can also be
@@ -80,9 +83,9 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
 
-    @field_validator("data_dir")
+    @field_validator("data_dir", "separator_venv")
     @classmethod
-    def resolve_data_dir(cls, value: Path) -> Path:
+    def resolve_folder(cls, value: Path) -> Path:
         return value.expanduser().resolve()
 
     @model_validator(mode="after")
@@ -111,6 +114,10 @@ class Settings(BaseSettings):
     @property
     def projects_dir(self) -> Path:
         return self.data_dir / "projects"
+
+    @property
+    def separation_models_dir(self) -> Path:
+        return self.data_dir / "models" / "separation"
 
 
 @lru_cache

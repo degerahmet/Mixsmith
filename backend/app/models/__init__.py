@@ -14,6 +14,7 @@ from app.models.mastering import MasteringCandidate, MasteringExport, MasteringS
 from app.models.preference import Preference
 from app.models.project import Project
 from app.models.render import Render
+from app.models.separation import Separation
 from app.models.session_revision import SessionRevision
 from app.models.track import Track
 from app.models.user import User
@@ -35,6 +36,7 @@ __all__ = [
     "Preference",
     "Project",
     "Render",
+    "Separation",
     "SessionRevision",
     "Track",
     "User",

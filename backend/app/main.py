@@ -23,6 +23,10 @@ TAGS = [
     },
     {"name": "renders", "description": "Offline mixdowns to previews/ and exports/."},
     {
+        "name": "separation",
+        "description": "Optional local vocal separation into new tracks.",
+    },
+    {
         "name": "versions",
         "description": "Version history: every change to a session, restore, preview, compare.",
     },
@@ -60,6 +64,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # Imported here so the orchestrator (threads, providers) is built only by a running server.
     from app.agents.orchestrator import get_orchestrator
     from app.agents.runtime import get_runtime
+    from app.services import separations
 
     orchestrator = get_orchestrator()
     try:
@@ -76,6 +81,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.exception("Could not check for interrupted assistant runs")
     yield
+    separations.shutdown()
     runtime.shutdown()
     orchestrator.shutdown()
 

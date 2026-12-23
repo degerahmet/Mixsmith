@@ -9,6 +9,7 @@ import type {
   ProviderId,
   RunEvent,
   RunPreview,
+  Separation,
   Track,
 } from "../api/types";
 
@@ -66,6 +67,24 @@ export const preview: RunPreview = {
   problem: null,
 };
 
+function separation(): Separation {
+  return {
+    id: "s1",
+    session_id: SESSION,
+    track_id: 1,
+    track_name: "Lead Vocal",
+    status: "running",
+    progress: null,
+    model: "Test model",
+    error: null,
+    vocals_track_id: null,
+    instrumental_track_id: null,
+    created_at: NOW,
+    started_at: NOW,
+    finished_at: null,
+  };
+}
+
 let projects = 0;
 
 export class FakeBackend {
@@ -76,6 +95,8 @@ export class FakeBackend {
   consent = true;
   sent: MessageInput[] = [];
   calls: string[] = [];
+  separationInstalled = true;
+  separations: Separation[] = [];
   created: { provider?: ProviderId; model?: string }[] = [];
   /** Answers the next message with this error instead of starting a run. */
   refuse: { status: number; detail: string } | null = null;
@@ -244,6 +265,25 @@ export class FakeBackend {
         return json({ gain_db: 0, effects: [] });
       case `${session}/renders`:
         return json([]);
+      case `${session}/separations`:
+        return json(this.separations);
+      case `/api/projects/${this.projectId}/tracks/1/separations`:
+        this.separations = [separation()];
+        return json(this.separations[0], 202);
+      case `/api/projects/${this.projectId}/separations/s1/cancel`:
+        this.separations = [{ ...this.separations[0]!, status: "cancelled" }];
+        return json(this.separations[0]);
+      case "/api/audio/separation":
+        return json({
+          available: this.separationInstalled,
+          problem: this.separationInstalled ? null : "Vocal separation is not installed",
+          setup_command: "python3 scripts/setup_vocals.py",
+          model: "Test model",
+          model_license: "MIT",
+          model_source: "https://example.com",
+          download_bytes: 913_000_000,
+          max_seconds: 1200,
+        });
       case "/api/assistant":
         return json(this.overview());
       case `/api/projects/${this.projectId}/assistant/preferences`:

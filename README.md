@@ -39,6 +39,8 @@ Codex CLI is not available inside the container. Ollama on your machine is.
 
 **Mix.** A multitrack studio with resizable panels, live gain, pan, mute, solo, and real meters. Effect chains per track, per bus, and on the master: filters, parametric EQ, compressor, multiband compressor, sidechain ducking, de-esser, gate, true-peak limiter, saturation, reverb, delay, chorus, and stereo width. Buses group tracks or share one effect through sends. Level automation makes a track louder or softer in one section of the song. Live playback follows faders, automation, pan, mute, and solo, and the fader and mute of a bus; effects and sends are heard in renders.
 
+**Separate.** Split a finished song into vocals and instrumental with a local model. Optional, and installed on its own. See [vocal separation](docs/vocal-separation.md).
+
 **Measure.** Tempo, key, and song sections (estimates that you can correct: rename, move, split, and join sections), loudness (LUFS), loudness range, sample and true peak, dynamics, spectrum, clipping, stereo correlation, and masking between tracks.
 
 **Master.** Ten profiles plus your own, an adaptive chain you can edit, loudness and true-peak targets, reference tracks, a technical report, and WAV, FLAC, or MP3 export that is read back and measured. See [mastering](docs/mastering-engine.md).
@@ -160,6 +162,7 @@ make seed      # create a demo project
 | [Quickstart](docs/quickstart.md) | [Architecture](docs/architecture.md) |
 | [Importing music](docs/importing.md) | [Tests and evaluation](docs/testing.md) |
 | [Versions and comparison](docs/version-history.md) | [MCP server](docs/mcp/README.md) and [tools](docs/agent-tools.md) |
+| [Vocal separation](docs/vocal-separation.md) | |
 | [Mastering](docs/mastering-engine.md) and [export](docs/audio-export.md) | [Agent](docs/agent-architecture.md) and [skills](docs/agent-skills.md) |
 | [Assistants](docs/assistants.md) and [local models](docs/local-models.md) | [Design system](docs/design-system.md) |
 | [Privacy](docs/privacy.md) | [Dependency licenses](docs/dependency-licenses.md) |

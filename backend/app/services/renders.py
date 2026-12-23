@@ -212,23 +212,7 @@ def _check_cancelled(render_id: str) -> None:
 
 
 def _owner_gone(render: Render) -> bool:
-    """True if the process that owns the render can no longer be running it.
-
-    The API and the MCP server are separate processes sharing one database, so a render
-    queued by one is not in the other's job table. Only this process's own renders are
-    judged by the job table; another process's render is interrupted once that process
-    has exited.
-    """
-    pid = render.worker_pid
-    if pid is None or pid == os.getpid():
-        return not jobs.is_active(render.id)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
-    return False
+    return jobs.owner_gone(render.id, render.worker_pid)
 
 
 def refresh_status(db: Session, render: Render) -> Render:
